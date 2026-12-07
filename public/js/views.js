@@ -32,7 +32,7 @@ function updateChrome(view){
  const c=activeReminders().length;$('#tb-bell').innerHTML=I('bell')+(c?`<span class="count">${c>99?'99+':c}</span>`:'');
  const sc=$('#sb-count');if(sc){sc.textContent=c;sc.classList.toggle('hide',!c);}
  document.body.classList.toggle('sb-collapsed',!!S.settings.sidebarCollapsed);
- const nm=S.settings.userName||Session.email||'';$('#sb-user').innerHTML=`<span class="av sm">${esc(U.initials(nm))}</span><span class="sb-label"><b>${esc(S.settings.userName||'My account')}</b><small>${esc(Session.email)}</small></span>`;
+ const nm=S.settings.userName||Session.email||'';$('#sb-user').innerHTML=`${Photo.data?`<span class="av sm pic"><img src="${esc(Photo.data)}" alt=""></span>`:`<span class="av sm">${esc(U.initials(nm))}</span>`}<span class="sb-label"><b>${esc(S.settings.userName||'My account')}</b><small>${esc(Session.email)}</small></span>`;
  $('#fab').classList.toggle('hide',['settings','profile','security','backup','sync','categories','reports','reminders','more','log','balance','statement','loan','person','income','expenses'].includes(view)||Sync.firstLoad);
  paintSync();
 }
@@ -257,7 +257,7 @@ function remRow(i){
 }
 /* ---------- More ---------- */
 function vMore(){const c=activeReminders().length;const nm=S.settings.userName||'My account';
- return `<a class="card me" href="#/profile">${av(nm,'xl')}<div><h1>${esc(nm)}</h1><p>${esc(Session.email)}</p></div>${I('chevR')}</a><div class="more-grid">${NAV.slice(4).filter(n=>n[0]!=='profile').map(([k,l,ic])=>`<a class="mod m-${k}" href="#/${k}"><span class="li-ic">${I(ic)}${k==='reminders'&&c?`<em>${c}</em>`:''}${k==='sync'&&(Sync.st==='error'||Sync.st==='conflict')?'<em>!</em>':''}</span><b>${l}</b><small>${MORE_DESC[k]}</small></a>`).join('')}</div><button class="btn secondary block" data-act="sign-out">${I('logout')}Sign out</button><p class="ver">Mehar Finance ${APP_VERSION}</p>`;}
+ return `<a class="card me" href="#/profile">${meAv(nm,'xl')}<div><h1>${esc(nm)}</h1><p>${esc(Session.email)}</p></div>${I('chevR')}</a><div class="more-grid">${NAV.slice(4).filter(n=>n[0]!=='profile').map(([k,l,ic])=>`<a class="mod m-${k}" href="#/${k}"><span class="li-ic">${I(ic)}${k==='reminders'&&c?`<em>${c}</em>`:''}${k==='sync'&&(Sync.st==='error'||Sync.st==='conflict')?'<em>!</em>':''}</span><b>${l}</b><small>${MORE_DESC[k]}</small></a>`).join('')}</div><button class="btn secondary block" data-act="sign-out">${I('logout')}Sign out</button><p class="ver">Mehar Finance ${APP_VERSION}</p>`;}
 /* ---------- Cloud sync ---------- */
 const ago=t=>{if(!t)return 'never';const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':U.fmtDT(new Date(t).toISOString());};
 function syncCard(){
@@ -288,7 +288,7 @@ function vBackup(){
 }
 /* ---------- Profile, security, settings ---------- */
 function vProfile(){const st=S.settings;const u=window.MFCloud&&MFCloud.user();
- return moreBack()+`<section class="card prof">${av(st.userName||Session.email,'xxl')}<h1>${esc(st.userName||'My account')}</h1><p>${esc(Session.email)}</p>${u?(u.emailVerified?`<span class="badge pos">${I('check','sm')}Email verified</span>`:`<button class="btn sm secondary" data-act="verify">Verify email</button>`):''}<div class="trio three"><div><span>People</span><b>${people().length}</b></div><div><span>Loans</span><b>${loans().length}</b></div><div><span>Entries</span><b>${liveTx().length}</b></div></div></section>
+ return moreBack()+`<section class="card prof">${meAv(st.userName||Session.email,'xxl')}<h1>${esc(st.userName||'My account')}</h1><p>${esc(Session.email)}</p>${u?(u.emailVerified?`<span class="badge pos">${I('check','sm')}Email verified</span>`:`<button class="btn sm secondary" data-act="verify">Verify email</button>`):''}<div class="trio three"><div><span>People</span><b>${people().length}</b></div><div><span>Loans</span><b>${loans().length}</b></div><div><span>Entries</span><b>${liveTx().length}</b></div></div></section>
  <section class="card"><form data-form="name" novalidate><label class="field"><span>Your name</span><input name="name" maxlength="40" value="${esc(st.userName)}" autocomplete="name"><small>Shown on your overview and printed statements</small></label><button class="btn primary" type="submit">Save name</button></form></section>
  <section class="card flush"><div class="list"><button class="li" data-act="change-pw"><div class="li-ic br">${I('key')}</div><div class="li-main"><div class="li-t">Change password</div></div>${I('chevR','sm')}</button><a class="li" href="#/security"><div class="li-ic br">${I('shield')}</div><div class="li-main"><div class="li-t">Security and PIN</div></div>${I('chevR','sm')}</a><button class="li" data-act="sign-out"><div class="li-ic out">${I('logout')}</div><div class="li-main"><div class="li-t">Sign out</div></div></button></div></section>`;}
 function vSecurity(){const st=S.settings,ok=Lock.available();

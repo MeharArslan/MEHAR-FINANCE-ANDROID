@@ -142,3 +142,13 @@ document.addEventListener('input',e=>{const t=e.target;if(!t.matches||!t.matches
  const size=()=>{if(innerWidth!==w){w=innerWidth;full=innerHeight;}const h=vv?vv.height:innerHeight;full=Math.max(full,innerHeight);const kb=isField(document.activeElement)&&full-h>140;document.body.classList.toggle('kb',kb);const st=document.documentElement.style;if(vv&&kb){st.setProperty('--vvh',h+'px');st.setProperty('--vvt',vv.offsetTop+'px');}else{st.removeProperty('--vvh');st.removeProperty('--vvt');}if(kb){requestAnimationFrame(reveal);setTimeout(reveal,180);}};
  if(vv){vv.addEventListener('resize',size);vv.addEventListener('scroll',()=>{if(document.body.classList.contains('kb'))document.documentElement.style.setProperty('--vvt',vv.offsetTop+'px');});}window.addEventListener('resize',size);
  document.addEventListener('focusin',e=>{if(isField(e.target)){setTimeout(size,60);setTimeout(reveal,380);}});document.addEventListener('focusout',()=>setTimeout(size,120));})();
+
+/* ---------- Google profile picture ----------
+   Shown from a small copy on the device, so it is there offline too. Without one, initials are shown. */
+const Photo={data:'',key:()=>'mf.photo.'+Session.uid,
+ url(){const u=window.MFCloud&&MFCloud.user();if(!u)return '';const g=(u.providerData||[]).find(p=>p.providerId==='google.com');const x=(g&&g.photoURL)||u.photoURL||'';return /^https:\/\/lh\d\.googleusercontent\.com\//.test(x)?x.replace(/=s\d+(-c)?$/,'=s256-c'):'';},
+ load(){this.data='';const uid=Session.uid;let c=null;try{c=JSON.parse(localStorage.getItem(this.key())||'null');}catch(e){}if(c&&/^data:image\/jpeg;base64,/.test(c.data||''))this.data=c.data;
+  const url=this.url();if(!url||(c&&c.url===url&&this.data))return;
+  const im=new Image();im.crossOrigin='anonymous';im.referrerPolicy='no-referrer';im.onload=()=>{if(Session.uid!==uid)return;try{const k=document.createElement('canvas');k.width=k.height=256;k.getContext('2d').drawImage(im,0,0,256,256);this.data=k.toDataURL('image/jpeg',.88);localStorage.setItem(this.key(),JSON.stringify({url,data:this.data}));softRender();}catch(e){}};im.src=url;}
+};
+const meAv=(n,c)=>Photo.data?`<div class="av ${c||''} pic"><img src="${esc(Photo.data)}" alt=""></div>`:av(n,c);

@@ -74,7 +74,7 @@ class MainActivity : Activity() {
         private const val APP_URL = "https://mehar-finance-app.web.app/"
         private const val LEGACY_URL = "file:///android_asset/legacy.html"
         private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-            "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
             "https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
 

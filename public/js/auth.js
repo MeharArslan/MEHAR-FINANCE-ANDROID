@@ -14,18 +14,18 @@ const Session={uid:null,email:'',mode:'signin',pendingName:'',busy:false,resolve
   setTimeout(()=>{if(!this.resolved&&!this.uid)this.show('signin');},9000);
  },
  open(u){
-  this.email=u.email||this.email;if(this.uid===u.uid)return;
+  this.email=u.email||this.email;if(this.uid===u.uid){if(!Photo.data)Photo.load();return;}
   if(this.uid)this.wipeMemory();
   this.uid=u.uid;STORAGE_KEY=LEGACY_KEY+'.u.'+u.uid;S=Store.load();VER++;endSplash();if(localStorage.getItem('mf.pinreset')===u.uid){localStorage.removeItem('mf.pinreset');if(S.settings.lockEnabled){Object.assign(S.settings,{lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0});try{Store.save(S);}catch(e){}}}
   const nm=this.pendingName||u.displayName||'';this.pendingName='';if(nm&&!S.settings.userName){S.settings.userName=nm.slice(0,40);try{Store.save(S);}catch(e){}}
   try{localStorage.setItem('mf.session',JSON.stringify({uid:u.uid,email:this.email}));}catch(e){}
   this.busy=false;$('#auth').innerHTML='';document.body.classList.remove('is-auth','is-boot');document.body.classList.add('is-in');
   applyTheme();if(S.settings.lockEnabled&&S.settings.pinHash)Lock.show();
-  const p=Sync.start(u.uid);if(!Lock.locked){render();afterOpen();Alerts.collect();}try{if(window.AndroidBridge&&AndroidBridge.setSecure)AndroidBridge.setSecure(!!S.settings.secure);}catch(e){}autoKick();
+  Photo.load();const p=Sync.start(u.uid);if(!Lock.locked){render();afterOpen();Alerts.collect();}try{if(window.AndroidBridge&&AndroidBridge.setSecure)AndroidBridge.setSecure(!!S.settings.secure);}catch(e){}autoKick();
   p.then(()=>{if(this.uid===u.uid)this.offerLegacy();});
  },
  offerLegacy(){if(Lock.locked||!Sync.meta||!Sync.meta.loaded||Sheet.stack.length)return;if(sessionStorage.getItem('mf.legacyAsked')===this.uid)return;if(!Legacy.sources().length)return;sessionStorage.setItem('mf.legacyAsked',this.uid);openLegacy();},
- wipeMemory(){Alerts.clear();Sync.stop();Sheet.closeAll();STORAGE_KEY=null;S=defaultState();VER++;LOAD_ERROR=null;TX=null;LFS=null;$('#view').innerHTML='';$('#print-root').innerHTML='';Lock.hide();LAST_ROUTE='';
+ wipeMemory(){Alerts.clear();Photo.data='';Sync.stop();Sheet.closeAll();STORAGE_KEY=null;S=defaultState();VER++;LOAD_ERROR=null;TX=null;LFS=null;$('#view').innerHTML='';$('#print-root').innerHTML='';Lock.hide();LAST_ROUTE='';
   Object.assign(TF,{q:'',type:'all',dir:'all',person:'all',src:'all',from:'',to:'',page:1,showVoid:false,open:false});Object.assign(LL,{dir:'lent',src:'all',status:'active',q:''});PL.q='';},
  closed(){if(this.uid)this.wipeMemory();this.uid=null;this.email='';try{localStorage.removeItem('mf.session');}catch(e){}if(location.hash)history.replaceState(null,'',location.pathname);this.show('signin');},
  fatal(t,m){endSplash();document.body.classList.remove('is-boot');document.body.classList.add('is-auth');$('#auth').innerHTML=`<div class="auth-form"><div class="auth-box">${MARK}<h1>${esc(t)}</h1><p class="auth-sub">${esc(m)}</p><button class="btn primary block" data-act="reload">Reload</button></div></div>`;},
@@ -69,7 +69,7 @@ async function signOutFlow(){
  const el=Sheet.open('Sign out?',`<p class="lead">You’ll need your email and password to open your records again.</p>${pend||conf?`<div class="note warn">${I('cloudoff')}<div><b>Some changes are only on this device.</b> They stay saved here and upload the next time you sign in on this device.</div></div>`:`<label class="check"><input type="checkbox" id="so-clear" checked><span>Remove this device’s copy. Everything is already saved in your account.</span></label>`}<div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Stay signed in</button><button class="btn primary" id="so-go">Sign out</button></div>`);
  el.querySelector('#so-go').addEventListener('click',async e=>{e.target.disabled=true;const c=el.querySelector('#so-clear');const clear=c&&c.checked&&!Sync.hasPending();
   if(!window.MFCloud){toast('Reload the app to sign out','error');return;}
-  try{await MFCloud.signOut();if(clear){['.u.'+uid,'.u.'+uid+'.preRestore'].forEach(k=>localStorage.removeItem(LEGACY_KEY+k));Files.clear(uid);localStorage.removeItem('meharFinance.sync.'+uid);}if(Session.uid)Session.closed();}catch(x){e.target.disabled=false;toast(authMsg(x),'error');}});
+  try{await MFCloud.signOut();if(clear){['.u.'+uid,'.u.'+uid+'.preRestore'].forEach(k=>localStorage.removeItem(LEGACY_KEY+k));localStorage.removeItem('mf.photo.'+uid);Files.clear(uid);localStorage.removeItem('meharFinance.sync.'+uid);}if(Session.uid)Session.closed();}catch(x){e.target.disabled=false;toast(authMsg(x),'error');}});
 }
 function openLegacy(){
  const src=Legacy.sources();if(!src.length){toast('No earlier records on this device');return;}
