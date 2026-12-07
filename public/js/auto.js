@@ -1,0 +1,116 @@
+'use strict';
+/* Things that happen by themselves: loan markup, phone notifications and friendly SMS reminders */
+const EVERY={day:['Every day','daily',1],three:['Every 3 days','every 3 days',3],week:['Every week','weekly',7],half:['Every 15 days','every 15 days',15],month:['Every month','monthly',0]};
+const stepDate=(from,key,i,n)=>key==='month'?U.addMonths(from,i):U.addDays(from,i*(key==='custom'?n:EVERY[key][2]));
+
+/* ---------- Markup ----------
+   Each period that passes while money is still unpaid adds one interest entry. The entry's id comes
+   from the loan and date, so two phones always create the same one, never two. A deleted or corrected
+   markup entry is left as the user made it. */
+const Markup={
+ ok:l=>!!(l&&l.markup&&l.markup.pct>0&&EVERY[l.markup.every]&&U.validDate(l.markup.from)),
+ pct:m=>(m.pct/100).toString()+'%',
+ label:l=>`${Markup.pct(l.markup)} ${EVERY[l.markup.every][1]}`,
+ id:(l,d)=>'tx_mk_'+l.id+'_'+d.replace(/-/g,''),
+ amount(l,list,date){let orig=0,left=0;for(const t of list){if(t.voided||t.date>date)continue;if(t.type==='principal'||t.type==='advance'){orig+=t.amountPaisa;left+=t.amountPaisa;}else if(t.type==='repayment')left-=t.amountPaisa;else if((t.type==='adjustment'||t.type==='settlement')&&t.bucket!=='charges')left+=t.delta;}
+  return left<=0?0:Math.round((l.markup.base==='orig'?orig:left)*l.markup.pct/10000);},
+ /* dates from `after` (exclusive) to `upto` */
+ dates(l,upto,after){const o=[];for(let i=1;i<=1500;i++){const d=stepDate(l.markup.from,l.markup.every,i);if(d>upto)break;if(!after||d>after)o.push(d);}return o;},
+ run(){
+  if(!Session.uid||Sync.firstLoad)return false;const today=U.today();const ls=S.loans.filter(l=>!l.deleted&&isOpen(l)&&this.ok(l));if(!ls.length)return false;
+  const by={};S.transactions.forEach(t=>{if(t.loanId)(by[t.loanId]=by[t.loanId]||[]).push(t);});const add=[];let ch=false;
+  for(const l of ls){const list=by[l.id]||[];const have=new Map(list.filter(t=>t.auto==='markup').map(t=>[t.id,t]));const want=new Set();
+   for(const d of this.dates(l,today)){const a=this.amount(l,list,d);if(a<=0)continue;const id=this.id(l,d),t=have.get(id);want.add(id);const note='Markup '+this.label(l);
+    if(!t){add.push({id,type:'interest',loanId:l.id,personId:l.personId||null,amountPaisa:a,date:d,note,method:'',reference:'',createdAt:d+'T00:00:00.000Z',auto:'markup'});continue;}
+    if(t.edits&&t.edits.length)continue;
+    if(t.voided){if(t.voidReason==='auto'){delete t.voided;delete t.voidedAt;delete t.voidReason;t.amountPaisa=a;t.note=note;ch=true;}}
+    else if(t.amountPaisa!==a||t.note!==note){t.amountPaisa=a;t.note=note;ch=true;}}
+   have.forEach((t,id)=>{if(!want.has(id)&&!t.voided&&!(t.edits&&t.edits.length)){t.voided=true;t.voidedAt=t.createdAt;t.voidReason='auto';ch=true;}});}
+  if(!ch&&!add.length)return false;S.transactions.push(...add);VER++;try{Store.save(S);}catch(e){console.error(e);}Sync.touch();return true;
+ },
+ next(l){const d=this.dates(l,U.addMonths(U.today(),2),U.today())[0];if(!d)return null;const a=this.amount(l,S.transactions.filter(t=>t.loanId===l.id),d);return a>0?{d,a}:null;},
+ form(l,isNew){const m=l&&l.markup||{};return `<div class="form-section"><h4>Markup</h4><p class="hint" style="margin:-8px 0 12px">If it is not paid, the amount grows by itself.</p><div class="row2"><label class="field"><span>Markup %</span><input name="mkPct" inputmode="decimal" maxlength="6" value="${m.pct?esc(String(m.pct/100)):''}" placeholder="e.g. 5"></label><label class="field"><span>Added</span><select name="mkEvery">${opts(Object.entries(EVERY).map(([k,v])=>[k,v[0]]),m.every||'week')}</select></label></div><div data-mk class="${m.pct?'':'hide'}"><div class="row2"><label class="field"><span>Counted on</span><select name="mkBase">${opts([['left','What is still unpaid'],['orig','Full loan amount']],m.base||'left')}</select></label><label class="field"><span>Count from</span><input type="date" name="mkFrom" value="${esc(m.from||(isNew?'':U.today()))}"><small>${isNew?'Empty means the loan’s start date':''}</small></label></div><div class="preview"><span>Added ${'<b id="mk-when"></b>'}</span><span class="num" id="mk-prev"></span></div></div></div>`;},
+ wire(el){const f=el.querySelector('#lf');const up=()=>{const p=Markup.parse(f.mkPct.value);f.querySelector('[data-mk]').classList.toggle('hide',!p);const a=U.parseAmount(f.principal.value);f.querySelector('#mk-when').textContent=EVERY[f.mkEvery.value][0].toLowerCase();f.querySelector('#mk-prev').textContent=p&&a.ok?fmtMoney(Math.round(a.value*p/10000)):'—';};f.addEventListener('input',()=>setTimeout(up));f.addEventListener('change',up);up();},
+ parse(v){v=String(v||'').replace('%','').trim();if(!/^\d{1,3}(\.\d{1,2})?$/.test(v))return 0;const[w,d='']=v.split('.');return Number(w)*100+Number((d+'00').slice(0,2));},
+ read(d,errs){const v=String(d.mkPct||'').trim();if(!v||/^0+(\.0*)?%?$/.test(v))return null;const p=this.parse(v);if(!p||p>10000){errs.push('Markup must be between 0.01% and 100%');return null;}const from=U.validDate(d.mkFrom)?d.mkFrom:d.startDate;if(U.validDate(d.startDate)&&from<d.startDate)errs.push('Markup cannot start before the loan');return{pct:p,every:EVERY[d.mkEvery]?d.mkEvery:'week',base:d.mkBase==='orig'?'orig':'left',from};}
+};
+
+/* ---------- Friendly messages ---------- */
+const MSG={
+ ur:['Roman Urdu','Assalam o Alaikum {name}! Umeed hai aap khairiyat se honge. Bas yaad dilana tha ke aap ki taraf mere {amount} baqi hain. Jab aasani ho to wapis kar dein. Agar de chuke hain to mujhe bata dein. Shukriya, {me}'],
+ en:['English','Hello {name}, hope you are well. Just a friendly reminder that {amount} is still to be returned to me. Please send it when it is easy for you. If you have already paid, let me know. Thank you, {me}']
+};
+function msgFill(l,tpl){const p=l.personId&&getPerson(l.personId);const first=p?p.name.replace(/\(.*?\)/g,'').trim():'';return String(tpl||MSG.ur[1]).replace(/\{name\}/g,first).replace(/\{amount\}/g,fmtMoney(Math.max(0,info(l).b.totalOwed))).replace(/\{me\}/g,S.settings.userName||'');}
+const remLabel=r=>r.every==='custom'?`Every ${r.n} days`:EVERY[r.every][0];
+function remDates(l,max){const r=l.rem,o=[];if(!r||!r.on||!U.validDate(r.from))return o;const t=U.today();for(let i=0;i<3000&&o.length<max;i++){const d=stepDate(r.from,r.every,i,r.n||1);if(r.to&&d>r.to)break;if(d<t)continue;o.push(d);}return o;}
+const at=(d,tm)=>{const[y,m,dd]=d.split('-').map(Number),[h,mi]=String(tm||'09:00').split(':').map(Number);return new Date(y,m-1,dd,h,mi).getTime();};
+const fmtTime=t=>{const[h,m]=String(t).split(':').map(Number);return `${h%12||12}:${U.pad(m)} ${h<12?'AM':'PM'}`;};
+
+/* ---------- Phone alerts, even when the app is closed ---------- */
+const Alerts={_t:null,_last:'',
+ phone:()=>!!(window.AndroidBridge&&AndroidBridge.setSchedule),
+ state(){try{return AndroidBridge.notifyState();}catch(e){return 'none';}},
+ sms(){try{return AndroidBridge.smsState();}catch(e){return 'none';}},
+ /* Everything due in the next two months, newest facts, soonest first */
+ build(){
+  const out=[],now=Date.now()-60000,end=Date.now()+62*864e5,tm=S.settings.notifyTime||'09:00',hide=S.settings.hideBalances;const amt=p=>hide?'the amount':fmtMoney(p);
+  const put=(id,when,title,text,href,x)=>{if(when>now&&when<end)out.push(Object.assign({id:id+'@'+when,at:when,title,text,href},x||{}));};
+  if(!S.settings.notify)return out;const today=U.today(),lead=+S.settings.reminderDays||7;
+  for(const l of loans()){if(!isOpen(l))continue;const x=info(l),o=x.b.totalOwed;if(o<=0)continue;const lent=l.direction==='lent',who=counterparty(l),href='#/loan/'+l.id;
+   if(l.rem&&l.rem.on){const p=l.personId&&getPerson(l.personId);const send=l.rem.sms&&lent&&p&&p.phone&&l.rem.dev===Sync.dev;
+    remDates(l,30).forEach(d=>put('r:'+l.id,at(d,l.rem.time),send?`Reminder to ${who}`:lent?`Ask ${who} for money`:`Pay ${who}`,send?`${amt(o)} is still to come back.`:lent?`You will get ${amt(o)} from ${who}.`:`You have to pay ${amt(o)}.`,href,send?{phone:Contacts.clean(p.phone),sms:msgFill(l,l.rem.msg),who}:null));}
+   else if(!l.archived)x.rows.forEach(r=>{if(!['overdue','due-soon','upcoming'].includes(r.status))return;const k=`inst:${l.id}:${r.date}`,st=S.reminderState[k]||{};if(st.dismissed)return;
+     const days=r.days<0?[0,1,2,3,4].map(n=>U.addDays(today,n*3)):[U.addDays(r.date,-lead),U.addDays(r.date,-1),r.date,U.addDays(r.date,3)];
+     [...new Set(days)].forEach(d=>{if(st.snoozeUntil&&d<st.snoozeUntil)return;const n=U.daysBetween(d,r.date);put('i:'+l.id+r.n,at(d,tm),lent?`${who}: money ${n<0?'is late':n===0?'is due today':'is due soon'}`:`${who}: payment ${n<0?'is late':n===0?'is due today':'is due soon'}`,`${amt(r.remaining)} ${n<0?'was due':'is due'} on ${U.fmtShort(r.date)}.`,href);});});
+   if(Markup.ok(l)){const list=S.transactions.filter(t=>t.loanId===l.id);let tot=o;Markup.dates(l,U.addDays(today,60),today).slice(0,12).forEach(d=>{const a=Markup.amount(l,list,d);if(a<=0)return;const y=U.addDays(d,-1);
+     if(l.markup.every!=='day')put('b:'+l.id,at(y,tm),lent?`${who}: markup tomorrow`:`Pay ${who} before tomorrow`,lent?`${amt(a)} will be added tomorrow if not paid.`:`${amt(a)} markup will be added tomorrow if it is not paid.`,href);
+     tot+=a;put('m:'+l.id,at(d,tm),`${who}: ${amt(a)} markup added`,lent?`You will now get ${amt(tot)}.`:`You now have to pay ${amt(tot)}.`,href);});}
+  }
+  S.reminders.forEach(r=>{if(r.done||r.deleted)return;const st=S.reminderState['custom:'+r.id]||{};const d=st.snoozeUntil&&st.snoozeUntil>r.date?st.snoozeUntil:r.date;put('c:'+r.id,at(d,r.time||tm),r.title,r.note||'Reminder from Mehar Finance','#/reminders');});
+  out.sort((a,b)=>a.at-b.at);return out.slice(0,200);
+ },
+ push(){clearTimeout(this._t);this._t=setTimeout(()=>this.flush(),150);},
+ flush(){clearTimeout(this._t);if(!this.phone()||!Session.uid||Sync.firstLoad)return;let j='[]';try{j=JSON.stringify(this.build());}catch(e){console.error(e);return;}const k=Session.uid+U.today()+j;if(k===this._last)return;this._last=k;try{AndroidBridge.setSchedule(j);}catch(e){}},
+ clear(){clearTimeout(this._t);this._last='';if(this.phone())try{AndroidBridge.setSchedule('[]');}catch(e){}},
+ /* On opening: note what the phone sent while the app was closed */
+ collect(){if(!this.phone())return;let a=[];try{a=JSON.parse(AndroidBridge.takeSent()||'[]');}catch(e){}if(a.length)commit(s=>{a.forEach(x=>audit('sms','app','',x.ok?`SMS reminder sent to ${x.who}`:`SMS reminder to ${x.who} was not sent`,{ts:new Date(x.at).toISOString()}));});
+  if(S.settings.notify&&this.state()==='ask'&&!localStorage.getItem('mf.askedNotify')){localStorage.setItem('mf.askedNotify','1');setTimeout(()=>AndroidBridge.askNotify(),1800);}
+  try{const r=AndroidBridge.takeRoute();if(/^#\/[\w/%-]+$/.test(r))location.hash=r;}catch(e){}}
+};
+window.MFRoute=()=>{if(Session.uid&&!Lock.locked)Alerts.collect();};
+window.MFPerm=(what,ok)=>{const f=Alerts['_'+what];Alerts['_'+what]=null;if(f)f(ok);if(what==='notify'){Alerts.push();softRender();}};
+/* runs after every change, sync and day change */
+let AUTO_T=null;function autoKick(){clearTimeout(AUTO_T);AUTO_T=setTimeout(()=>{if(Markup.run())softRender();Alerts.push();},120);}
+
+/* ---------- Reminder set-up for one loan ---------- */
+function openLoanReminder(id){
+ const l=getLoan(id);if(!l)return;const lent=l.direction==='lent',p=l.personId&&getPerson(l.personId),r=Object.assign({on:true,every:'week',n:2,from:U.today(),to:'',time:'10:00',sms:false,msg:MSG.ur[1]},l.rem||{});
+ const can=Alerts.phone()&&Alerts.sms()!=='none';
+ const el=Sheet.open(lent?'Remind '+counterparty(l):'Remind me to pay',`<div id="lr-err"></div><form id="lrf" novalidate>
+ <div class="field"><span>How often</span><div class="chips wrap">${Object.entries(EVERY).map(([k,v])=>[k,v[0]]).concat([['custom','Custom']]).map(([k,t])=>`<label class="chip"><input type="radio" name="every" value="${k}" ${r.every===k?'checked':''}>${t}</label>`).join('')}</div></div>
+ <label class="field ${r.every==='custom'?'':'hide'}" id="lr-n"><span>Every how many days?</span><input name="n" inputmode="numeric" maxlength="3" value="${esc(r.n||2)}"></label>
+ <div class="row2"><label class="field"><span>Start date</span><input type="date" name="from" value="${esc(r.from<U.today()&&!l.rem?U.today():r.from)}"></label><label class="field"><span>End date (optional)</span><input type="date" name="to" value="${esc(r.to||'')}"></label></div>
+ <label class="field"><span>Time</span><input type="time" name="time" value="${esc(r.time)}"></label>
+ ${lent?`<div class="set-row"><div><div class="t">Send SMS by itself</div><div class="s">${!can?'Works in the Android app':!p||!p.phone?'Add a phone number for this person first':'From your SIM to '+esc(p.phone)+', until the money is back'}</div></div><label class="switch"><input type="checkbox" name="sms" ${r.sms&&can&&p&&p.phone?'checked':''} ${can&&p&&p.phone?'':'disabled'} aria-label="Send SMS automatically"><span></span></label></div>
+ <div id="lr-sms" class="${r.sms&&can?'':'hide'}"><div class="chips wrap" style="margin-top:12px">${Object.entries(MSG).map(([k,v])=>`<button type="button" class="chip" data-lang="${k}">${v[0]}</button>`).join('')}</div><label class="field"><span>Message</span><textarea name="msg" rows="6" maxlength="400">${esc(r.msg)}</textarea><small>{name}, {amount} and {me} are filled in for you</small></label><div class="bubble" id="lr-pv"></div><p class="hint">Your mobile network may charge for each SMS.</p></div>`:''}
+ </form><div class="sheet-actions">${l.rem&&l.rem.on?'<button class="btn danger-ghost" id="lr-off">Turn off</button>':'<button class="btn secondary" data-act="sheet-close">Cancel</button>'}<button class="btn primary" id="lr-go">Save reminder</button></div>`);
+ const f=el.querySelector('#lrf'),q=s=>el.querySelector(s);const up=()=>{q('#lr-n').classList.toggle('hide',f.every.value!=='custom');if(f.sms){q('#lr-sms').classList.toggle('hide',!f.sms.checked);q('#lr-pv').textContent=msgFill(l,f.msg.value);}};f.addEventListener('input',up);up();
+ $$('[data-lang]',el).forEach(b=>b.addEventListener('click',()=>{f.msg.value=MSG[b.dataset.lang][1];up();}));
+ const off=q('#lr-off');if(off)off.addEventListener('click',()=>{if(commit(s=>{const L=s.loans.find(x=>x.id===id);L.rem=Object.assign({},L.rem,{on:false});audit('update','loan',id,'Reminders turned off for '+L.title);})){Sheet.close(el);toast('Reminder turned off','success');render();}});
+ q('#lr-go').addEventListener('click',async()=>{const e=[];const d={on:true,every:f.every.value,n:Number(f.n.value)||1,from:f.from.value,to:f.to.value,time:f.time.value,sms:!!(f.sms&&f.sms.checked),msg:f.msg?f.msg.value.trim():''};
+  if(!U.validDate(d.from))e.push('Choose a start date');if(d.to&&(!U.validDate(d.to)||d.to<d.from))e.push('End date must be after the start date');if(!/^\d\d:\d\d$/.test(d.time))e.push('Choose a time');if(d.every==='custom'&&!(Number.isInteger(d.n)&&d.n>=1&&d.n<=365))e.push('Days must be between 1 and 365');
+  if(d.sms&&(d.time<'08:00'||d.time>'21:00'))e.push('SMS can be sent between 8 AM and 9 PM only');if(d.sms&&!d.msg)e.push('Write a message');
+  if(e.length){q('#lr-err').innerHTML=`<div class="errors">${e.map(esc).join('<br>')}</div>`;Sheet.body(el).scrollTop=0;return;}
+  if(d.sms&&Alerts.sms()!=='on'){const ok=await new Promise(res=>{Alerts._sms=res;Lock.hold=Date.now()+120000;AndroidBridge.askSms();});if(!ok){q('#lr-err').innerHTML='<div class="errors">Allow SMS for Mehar Finance to send messages. If no question appeared: phone Settings, Apps, Mehar Finance, the three dots, Allow restricted settings, then Permissions, SMS.</div>';Sheet.body(el).scrollTop=0;return;}}
+  if(Alerts.phone()&&Alerts.state()==='ask')AndroidBridge.askNotify();
+  d.dev=Sync.dev;
+  if(commit(s=>{const L=s.loans.find(x=>x.id===id);L.rem=d;s.settings.notify=true;audit('update','loan',id,`Reminder set for ${L.title}: ${remLabel(d).toLowerCase()} at ${fmtTime(d.time)}${d.sms?', with SMS':''}`);})){Sheet.close(el);toast('Reminder saved','success');render();}});
+}
+function autoRemCard(){
+ const ls=loans().filter(l=>isOpen(l)&&info(l).b.totalOwed>0);const on=ls.filter(l=>l.rem&&l.rem.on);
+ return `<section class="card">${cardH('Automatic reminders')}${on.length?`<div class="list">${on.map(l=>{const n=remDates(l,1)[0];return `<button class="li" data-act="loan-rem" data-id="${esc(l.id)}"><div class="li-ic ${l.rem.sms?'in':'br'}">${I(l.rem.sms?'msg':'bell')}</div><div class="li-main"><div class="li-t">${esc(counterparty(l))}</div><div class="li-s">${remLabel(l.rem)}, ${fmtTime(l.rem.time)}${l.rem.sms?', SMS':''}</div></div><div class="li-r"><small>${n?'next '+U.fmtShort(n):'finished'}</small></div></button>`;}).join('')}</div>`:'<p class="quiet">Pick a loan and choose how often to be reminded. For money you gave, a friendly SMS can go out by itself.</p>'}${ls.length?`<button class="btn secondary block" style="margin-top:12px" data-act="rem-pick">${I('plus','sm')}Set a reminder for a loan</button>`:''}</section>`;
+}
+function alertCard(){
+ const ph=Alerts.phone(),st=ph?Alerts.state():'none';
+ return `<section class="card">${cardH('Alerts')}<div class="set-row"><div><div class="t">Phone notifications</div><div class="s">${ph?(st==='on'?'Come even when the app is closed':'Blocked by the phone. Tap Allow.'):'Alerts while closed need the Android app'}</div></div>${ph&&st!=='on'?'<button class="btn sm primary" data-act="ask-notify">Allow</button>':`<label class="switch"><input type="checkbox" data-bind="set-notify" ${S.settings.notify?'checked':''} aria-label="Notifications"><span></span></label>`}</div><div class="set-row"><div><div class="t">Alert time</div></div><input type="time" class="sel" data-bind="set-ntime" value="${esc(S.settings.notifyTime||'09:00')}" aria-label="Alert time"></div>${ph&&st==='on'?`<button class="btn secondary block" style="margin-top:10px" data-act="test-notify">Send a test alert</button>`:''}</section>`;
+}

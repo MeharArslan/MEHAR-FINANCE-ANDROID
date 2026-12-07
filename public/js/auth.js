@@ -16,16 +16,16 @@ const Session={uid:null,email:'',mode:'signin',pendingName:'',busy:false,resolve
  open(u){
   this.email=u.email||this.email;if(this.uid===u.uid)return;
   if(this.uid)this.wipeMemory();
-  endSplash();this.uid=u.uid;STORAGE_KEY=LEGACY_KEY+'.u.'+u.uid;S=Store.load();VER++;if(localStorage.getItem('mf.pinreset')===u.uid){localStorage.removeItem('mf.pinreset');if(S.settings.lockEnabled){Object.assign(S.settings,{lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0});try{Store.save(S);}catch(e){}}}
+  this.uid=u.uid;STORAGE_KEY=LEGACY_KEY+'.u.'+u.uid;S=Store.load();VER++;endSplash();if(localStorage.getItem('mf.pinreset')===u.uid){localStorage.removeItem('mf.pinreset');if(S.settings.lockEnabled){Object.assign(S.settings,{lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0});try{Store.save(S);}catch(e){}}}
   const nm=this.pendingName||u.displayName||'';this.pendingName='';if(nm&&!S.settings.userName){S.settings.userName=nm.slice(0,40);try{Store.save(S);}catch(e){}}
   try{localStorage.setItem('mf.session',JSON.stringify({uid:u.uid,email:this.email}));}catch(e){}
   this.busy=false;$('#auth').innerHTML='';document.body.classList.remove('is-auth','is-boot');document.body.classList.add('is-in');
   applyTheme();if(S.settings.lockEnabled&&S.settings.pinHash)Lock.show();
-  const p=Sync.start(u.uid);if(!Lock.locked){render();afterOpen();}
+  const p=Sync.start(u.uid);if(!Lock.locked){render();afterOpen();Alerts.collect();}try{if(window.AndroidBridge&&AndroidBridge.setSecure)AndroidBridge.setSecure(!!S.settings.secure);}catch(e){}autoKick();
   p.then(()=>{if(this.uid===u.uid)this.offerLegacy();});
  },
  offerLegacy(){if(Lock.locked||!Sync.meta||!Sync.meta.loaded||Sheet.stack.length)return;if(sessionStorage.getItem('mf.legacyAsked')===this.uid)return;if(!Legacy.sources().length)return;sessionStorage.setItem('mf.legacyAsked',this.uid);openLegacy();},
- wipeMemory(){Sync.stop();Sheet.closeAll();STORAGE_KEY=null;S=defaultState();VER++;LOAD_ERROR=null;TX=null;LFS=null;$('#view').innerHTML='';$('#print-root').innerHTML='';Lock.hide();LAST_ROUTE='';
+ wipeMemory(){Alerts.clear();Sync.stop();Sheet.closeAll();STORAGE_KEY=null;S=defaultState();VER++;LOAD_ERROR=null;TX=null;LFS=null;$('#view').innerHTML='';$('#print-root').innerHTML='';Lock.hide();LAST_ROUTE='';
   Object.assign(TF,{q:'',type:'all',dir:'all',person:'all',src:'all',from:'',to:'',page:1,showVoid:false,open:false});Object.assign(LL,{dir:'lent',src:'all',status:'active',q:''});PL.q='';},
  closed(){if(this.uid)this.wipeMemory();this.uid=null;this.email='';try{localStorage.removeItem('mf.session');}catch(e){}if(location.hash)history.replaceState(null,'',location.pathname);this.show('signin');},
  fatal(t,m){endSplash();document.body.classList.remove('is-boot');document.body.classList.add('is-auth');$('#auth').innerHTML=`<div class="auth-form"><div class="auth-box">${MARK}<h1>${esc(t)}</h1><p class="auth-sub">${esc(m)}</p><button class="btn primary block" data-act="reload">Reload</button></div></div>`;},
@@ -80,21 +80,29 @@ function openLegacy(){
   try{const c=Legacy.claim();Sheet.close(el);applyTheme();render();toast(`${c} record${c===1?'':'s'} added to your account`,'success');Sync.touch();}catch(x){e.target.disabled=false;toast('Could not add the records: '+(x.name==='QuotaExceededError'?'storage is full':x.message),'error');}});
 }
 /* ---------- App lock ---------- */
-const Lock={locked:false,buf:'',busy:false,
+const Lock={locked:false,buf:'',busy:false,hold:0,
  available(){return !!(window.crypto&&crypto.subtle&&window.TextEncoder);},
  async hash(pin,salt){const enc=new TextEncoder();const key=await crypto.subtle.importKey('raw',enc.encode(pin),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode(salt),iterations:150000,hash:'SHA-256'},key,256);return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');},
- show(){this.locked=true;this.buf='';Sheet.closeAll();$('#view').innerHTML='';$('#app').setAttribute('aria-hidden','true');$('#lock').classList.add('on');this.paint('');if(Bio.on())setTimeout(()=>Bio.unlock(),$('#splash')?1500:350);},
- hide(){this.locked=false;this.buf='';$('#lock').classList.remove('on');$('#lock').innerHTML='';$('#app').removeAttribute('aria-hidden');},
- unlock(){this.hide();lastActivity=Date.now();render();afterOpen();Session.offerLegacy();},
+ show(){this.locked=true;this.buf='';Sheet.closeAll();$('#view').innerHTML='';$('#app').setAttribute('aria-hidden','true');$('#lock').innerHTML='';$('#lock').classList.add('on');if((+localStorage.getItem('mf.lockFails')||0)>=10)this.forgot();else this.paint('');if(Bio.on())setTimeout(()=>{if(!document.hidden)Bio.unlock();},$('#splash')?Math.max(0,900-performance.now())+150:120);},
+ hide(){this.locked=false;this.buf='';$('#lock').classList.remove('on','bye');$('#lock').innerHTML='';$('#app').removeAttribute('aria-hidden');},
+ unlock(){const el=$('#lock');this.locked=false;this.buf='';$('#app').removeAttribute('aria-hidden');lastActivity=Date.now();render();el.classList.add('bye');setTimeout(()=>{el.classList.remove('bye');if(!this.locked){el.classList.remove('on');el.innerHTML='';}},190);afterOpen();Session.offerLegacy();Alerts.collect();},
  paint(msg){if(!this.available()){$('#lock').innerHTML=`<div class="lock-box">${MARK}<h2>Mehar Finance is locked</h2><p>This browser cannot check your PIN securely. Open the app from its https address.</p></div>`;return;}
-  const until=+(localStorage.getItem('mf.lockUntil')||0);const wait=until>Date.now()?Math.ceil((until-Date.now())/1000):0;
-  $('#lock').innerHTML=`<div class="lock-box">${MARK}<h2>Enter your PIN</h2><div class="pin-dots">${Array.from({length:Math.max(4,this.buf.length)},(_,i)=>`<i class="${i<this.buf.length?'f':''}"></i>`).join('')}</div><div class="pin-msg" role="alert">${esc(wait?`Too many attempts. Try again in ${wait}s`:msg||'')}</div><div class="keypad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button class="key" data-act="lock-key" data-k="${n}">${n}</button>`).join('')}<button class="key t" data-act="lock-key" data-k="del" aria-label="Delete">${I('chevL')}</button><button class="key" data-act="lock-key" data-k="0">0</button><button class="key t" data-act="lock-key" data-k="ok" aria-label="Unlock">${I('check')}</button></div>${Bio.on()?`<button class="lock-bio" data-act="bio-unlock">${I('finger')}Use fingerprint</button>`:''}<button class="lock-forgot" data-act="lock-forgot">Forgot PIN?</button></div>`;
-  if(wait)setTimeout(()=>{if(this.locked&&$('#lock .keypad'))this.paint('');},1000);},
- key(k){if(!$('#lock .keypad')||this.busy)return;const until=+(localStorage.getItem('mf.lockUntil')||0);if(until>Date.now())return;if(k==='del')this.buf=this.buf.slice(0,-1);else if(k==='ok'){this.tryUnlock();return;}else if(this.buf.length<8)this.buf+=k;this.paint('');if(this.buf.length>=4&&this.buf.length===(+localStorage.getItem('mf.pinLen')||0))this.tryUnlock();},
- async tryUnlock(){if(!this.available()||this.busy)return;if(this.buf.length<4){this.paint('PIN has at least 4 digits');return;}this.busy=true;let h='';try{h=await this.hash(this.buf,S.settings.pinSalt);}finally{this.busy=false;}
-  if(!this.locked)return;
-  if(h===S.settings.pinHash){localStorage.removeItem('mf.lockFails');this.unlock();}
-  else{const f=(+localStorage.getItem('mf.lockFails')||0)+1;localStorage.setItem('mf.lockFails',f);if(f>=5)localStorage.setItem('mf.lockUntil',Date.now()+30000*Math.min(8,f-4));this.buf='';this.paint('Incorrect PIN');}},
+  const wait=this.wait();const len=+localStorage.getItem('mf.pinLen')||0;
+  if(!$('#lock .keypad')){const first=(S.settings.userName||'').trim().split(/\s+/)[0];const k=(n,c,t,l)=>`<button class="key ${c||''}" data-k="${n}" ${l?`aria-label="${l}"`:''}>${t||n}</button>`;
+   $('#lock').innerHTML=`<div class="lock-box pin"><div class="lk-top"><span class="lk-mark">${MARK}</span><h2>${first?'Welcome, '+esc(first):'Mehar Finance'}</h2><div class="pin-msg" role="alert"></div><div class="pin-dots"></div></div><div class="keypad">${[1,2,3,4,5,6,7,8,9].map(n=>k(n)).join('')}${Bio.on()?k('bio','t bio',I('finger'),'Use fingerprint'):len?'<span></span>':k('ok','t',I('check'),'Unlock')}${k(0)}${k('del','t','<svg class="ic" viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1zM17 9.500l-5 5M12 9.500l5 5"/></svg>','Delete')}</div>${Bio.on()&&!len?'<button class="lock-bio" data-k="ok">Unlock</button>':''}<button class="lock-forgot" data-act="lock-forgot">Forgot PIN?</button></div>`;}
+  $('#lock .pin-dots').innerHTML=Array.from({length:Math.max(len||4,this.buf.length)},(_,i)=>`<i class="${i<this.buf.length?'f':''}"></i>`).join('');
+  $('#lock .pin-msg').textContent=wait?`Too many attempts. Try again in ${wait} seconds`:msg||'Enter your PIN';$('#lock .pin-msg').classList.toggle('bad',!!(wait||msg));$('#lock .keypad').classList.toggle('off',!!wait);
+  clearTimeout(this._w);if(wait)this._w=setTimeout(()=>{if(this.locked&&$('#lock .keypad'))this.paint('');},1000);},
+ wait(){const u=+(localStorage.getItem('mf.lockUntil')||0);return u>Date.now()?Math.ceil((u-Date.now())/1000):0;},
+ buzz(p){try{navigator.vibrate&&navigator.vibrate(p);}catch(e){}},
+ key(k){if(!$('#lock .keypad')||this.busy||this.wait())return;if(k==='bio'){Bio.unlock();return;}if(k==='ok'){this.tryUnlock();return;}this.buzz(10);if(k==='del')this.buf=this.buf.slice(0,-1);else if(this.buf.length<8)this.buf+=k;this.paint('');if(this.buf.length>=4&&this.buf.length===(+localStorage.getItem('mf.pinLen')||0))this.tryUnlock();},
+ async tryUnlock(){if(!this.available()||this.busy)return;if(this.buf.length<4){this.paint('PIN has at least 4 digits');return;}this.busy=true;$('#lock .pin-dots').classList.add('wait');let h='';try{h=await this.hash(this.buf,S.settings.pinSalt);}finally{this.busy=false;}
+  if(!this.locked||!$('#lock .keypad'))return;$('#lock .pin-dots').classList.remove('wait');
+  if(h===S.settings.pinHash){localStorage.removeItem('mf.lockFails');localStorage.removeItem('mf.lockUntil');try{localStorage.setItem('mf.pinLen',this.buf.length);}catch(e){}this.buzz(18);this.unlock();return;}
+  const f=(+localStorage.getItem('mf.lockFails')||0)+1;localStorage.setItem('mf.lockFails',f);this.buf='';this.buzz([40,60,40]);
+  /* ten wrong tries: the PIN alone is no longer enough */
+  if(f>=10){this.forgot();return;}
+  if(f>=5)localStorage.setItem('mf.lockUntil',Date.now()+30000*(f-4));const b=$('#lock .pin-dots');b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');this.paint(f>=3?`Wrong PIN. ${10-f} tries left`:'Wrong PIN. Try again');},
  forgot(){if(!hasPassword()){$('#lock').innerHTML=`<div class="lock-box">${MARK}<h2>Sign in again</h2><p>Sign out, then continue with Google as ${esc(Session.email)}. The PIN is removed and your records stay safe.</p><button class="btn primary block" data-act="lock-signout">Sign out</button><button class="lock-forgot" data-act="lock-back">Back to PIN</button></div>`;return;}$('#lock').innerHTML=`<div class="lock-box">${MARK}<h2>Unlock with your password</h2><p>Enter the password for ${esc(Session.email)}. The PIN is removed and you can set a new one.</p><form id="lockf" novalidate><input class="input" name="pw" type="password" autocomplete="current-password" aria-label="Account password" placeholder="Account password"><div class="pin-msg" role="alert" id="lock-err"></div><button class="btn primary block" type="submit">Unlock</button></form><button class="lock-forgot" data-act="lock-back">Back to PIN</button></div>`;const i=$('#lockf input');i.focus();},
  async forgotGo(){const f=$('#lockf');const pw=f.pw.value;const b=f.querySelector('button');if(!pw)return;b.disabled=true;
   try{await MFCloud.reauth(pw);localStorage.removeItem('mf.lockFails');localStorage.removeItem('mf.lockUntil');commit(s=>{s.settings.lockEnabled=false;s.settings.pinHash='';s.settings.pinSalt='';s.settings.autoLockMin=0;audit('security','app','','PIN removed using account password');});this.unlock();toast('PIN removed. Set a new one in Security.','success');}
@@ -119,8 +127,8 @@ function openPassword(){
   e.target.disabled=true;try{await MFCloud.reauth(d.cur);await MFCloud.setPassword(d.p1);Sheet.close(el);toast('Password changed','success');}catch(x){e.target.disabled=false;er(x.code==='auth/invalid-credential'||x.code==='auth/wrong-password'?'Current password is incorrect':authMsg(x));}});
 }
 /* The opening screen stays long enough to be seen, then fades. */
-function endSplash(){const s=$('#splash');if(!s||s.dataset.end)return;s.dataset.end='1';setTimeout(()=>{s.classList.add('out');setTimeout(()=>s.remove(),500);},Math.max(0,1500-performance.now()));}
+function endSplash(){const s=$('#splash');if(!s||s.dataset.end)return;s.dataset.end='1';setTimeout(()=>{s.classList.add('out');setTimeout(()=>s.remove(),500);},Math.max(0,(Lock.locked||S.settings.lockEnabled?900:1400)-performance.now()));}
 let lastActivity=Date.now();
 function afterOpen(){
- try{if(S.settings.notify&&'Notification' in window&&Notification.permission==='granted'&&S.settings.lastNotified!==U.today()){const items=activeReminders().filter(i=>i.kind==='overdue'||(i.kind==='due'&&i.days===0));if(items.length){new Notification('Mehar Finance',{body:`${items.length} payment${items.length===1?'':'s'} need attention today`});commit(s=>{s.settings.lastNotified=U.today();});}}}catch(e){}
+ try{if(S.settings.notify&&!window.AndroidBridge&&'Notification' in window&&Notification.permission==='granted'&&S.settings.lastNotified!==U.today()){const items=activeReminders().filter(i=>i.kind==='overdue'||(i.kind==='due'&&i.days===0));if(items.length){new Notification('Mehar Finance',{body:`${items.length} payment${items.length===1?'':'s'} need attention today`});commit(s=>{s.settings.lastNotified=U.today();});}}}catch(e){}
 }

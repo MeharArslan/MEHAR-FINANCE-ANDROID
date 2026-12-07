@@ -13,7 +13,9 @@ function cashNow(){
  if(CASH_MEMO.v===VER&&CASH_MEMO.day===U.today())return CASH_MEMO.r;
  const c=S.cash||{},set=!!c.at;const r={set,total:0,acc:{},list:[]};ACCTS.forEach(([k])=>{r.acc[k]=set&&Number.isInteger(c[k])?c[k]:0;});
  for(const t of S.transactions){
-  if(t.voided)continue;const l=t.loanId?getLoan(t.loanId):null;if(t.loanId&&!l)continue;const f=cashFlow(t,l);if(!f)continue;
+  if(t.voided)continue;const l=t.loanId?getLoan(t.loanId):null;if(t.loanId&&!l)continue;
+  if(t.type==='transfer'){if(set&&(!(t.createdAt>c.at)||t.date<c.day))continue;if(t.from in r.acc&&t.to in r.acc){r.acc[t.from]-=t.amountPaisa;r.acc[t.to]+=t.amountPaisa;}continue;}
+  const f=cashFlow(t,l);if(!f)continue;
   if(set){if(!(t.createdAt>c.at)||t.date<c.day)continue;}
   else if(l&&l.direction==='lent'&&(t.type==='principal'||t.type==='advance'))continue;
   const a=f*cashAmt(t,l);r.acc[acctOf(t.method)]+=a;r.list.push([t,a]);}
@@ -32,7 +34,7 @@ function lineChart(pts,label){
 }
 function vBalance(){
  const c=cashNow();const first=!c.set;
- return moreBack()+`<section class="hero bal"><div class="hero-top"><span>Money I have now</span><button class="icon-btn" data-act="privacy" aria-label="Hide or show balances">${I(S.settings.hideBalances?'eyeoff':'eye')}</button></div><div class="hero-amt">${money(c.total)}</div><p class="hero-sub">${first?'Counted from your entries. Set your real amount once to make it exact.':'Set on '+U.fmtDate(S.cash.day)+', updated with every entry since'}</p><button class="btn gold" data-act="cash-set">${I('edit','sm')}${first?'Set my balance':'Correct my balance'}</button></section>
+ return moreBack()+`<section class="hero bal"><div class="hero-top"><span>Money I have now</span><button class="icon-btn" data-act="privacy" aria-label="Hide or show balances">${I(S.settings.hideBalances?'eyeoff':'eye')}</button></div><div class="hero-amt">${money(c.total)}</div><p class="hero-sub">${first?'Counted from your entries. Set your real amount once to make it exact.':'Set on '+U.fmtDate(S.cash.day)+', updated with every entry since'}</p><button class="btn gold" data-act="cash-set">${I('edit','sm')}${first?'Set my balance':'Correct my balance'}</button><a class="btn ghosty" href="#/statement">${I('file','sm')}Statement</a></section>
  <div class="acct-grid">${ACCTS.map(([k,l,ic])=>`<div class="acct"><span class="li-ic br">${I(ic)}</span><small>${l}</small><b class="${c.acc[k]<0?'neg':''}">${money(c.acc[k])}</b></div>`).join('')}</div>
  ${c.total<0?`<div class="note warn">${I('info')}<div>The balance is below zero because some money you had is not recorded. Tap “${first?'Set my balance':'Correct my balance'}” and type what you really have.</div></div>`:''}
  <section class="card">${cardH('Last 30 days')}${lineChart(cashSeries(30),'Balance over the last 30 days')}</section>

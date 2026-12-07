@@ -20,7 +20,10 @@ const ACT={
  'lf-cs-del':a=>{lfReadCustom();LFS.custom.splice(+a.dataset.i,1);if(!LFS.custom.length)LFS.custom.push({date:'',amount:''});$('#lf-custom',LFS.el).innerHTML=lfCustomRows();},
  'lf-att-del':a=>{LFS.attachments=LFS.attachments.filter(x=>x.id!==a.dataset.id);$('#lf-thumbs',LFS.el).innerHTML=lfThumbs();},
  'att-view':(a,e)=>{e.preventDefault();const l=getLoan(a.dataset.loan);const at=l&&l.attachments.find(x=>x.id===a.dataset.id);if(at)openViewer(null,at.dataUrl);},
- 'contact':a=>Contacts.into(a),'google':a=>Google.go(a),'cash-set':()=>openCashSet(),'proof-view':a=>openViewer(a.dataset.id),
+ 'loan-rem':a=>openLoanReminder(a.dataset.id),'ask-notify':()=>{Lock.hold=Date.now()+120000;AndroidBridge.askNotify();},'test-notify':()=>{AndroidBridge.testNotify();toast('Close the app. The alert comes in about 15 seconds.','success');},
+ 'rem-pick':()=>{const ls=loans().filter(l=>isOpen(l)&&info(l).b.totalOwed>0);Sheet.open('Which loan?',`<div class="list">${ls.map(l=>`<button class="li" data-act="menu-do" data-do="loan-rem" data-id="${esc(l.id)}">${avatarFor(l)}<div class="li-main"><div class="li-t">${esc(counterparty(l))}</div><div class="li-s">${l.direction==='lent'?'I will get':'I have to pay'}</div></div><div class="li-r">${money(info(l).b.totalOwed)}</div></button>`).join('')}</div>`);},
+ 'st-pdf':()=>{Lock.hold=Date.now()+300000;statementPDF();},'st-csv':()=>{Lock.hold=Date.now()+300000;statementCSV();},'st-show':a=>{ST.show=a.dataset.v;render();},'st-range':a=>{ST.range=a.dataset.v;if(ST.range==='custom'&&!ST.from){ST.from=U.today().slice(0,8)+'01';ST.to=U.today();}render();},'st-acct':a=>{ST.acct=a.dataset.v;render();},
+ 'contact':a=>{Lock.hold=Date.now()+300000;Contacts.into(a);},'google':a=>Google.go(a),'cash-set':()=>openCashSet(),'proof-view':a=>openViewer(a.dataset.id),
  'proof-del':a=>{const b=a.closest('.proof');const l=proofList(b.dataset.ctx);const i=l.findIndex(r=>r.id===a.dataset.id);if(i>=0)l.splice(i,1);b.querySelector('.thumbs').innerHTML=proofThumbs(l,true);fillThumbs(b);},
  'log-more':()=>{LOG.n+=100;render();},
  'log-del':async a=>{const e=S.audit.find(x=>x.id===a.dataset.id);if(!e)return;const r=await confirmBox({title:'Delete this activity?',body:esc(e.summary||e.action),ok:'Delete',danger:true});if(r&&logRemove([e.id])){toast('Activity deleted','success');render();}},
@@ -94,7 +97,6 @@ const ACT={
  'pin-off':()=>pinOff(),
  'pin-off-do':async a=>{const el=a.closest('.sheet-wrap');const cur=el.querySelector('[name=cur]').value;if(await Lock.hash(cur,S.settings.pinSalt)!==S.settings.pinHash){el.querySelector('#pin-err').innerHTML='<div class="errors">Incorrect PIN</div>';return;}commit(s=>{s.settings.lockEnabled=false;s.settings.pinHash='';s.settings.pinSalt='';s.settings.autoLockMin=0;audit('security','app','','App lock disabled');});Sheet.close(el);toast('App lock turned off','success');render();},
  'lock-now':()=>Lock.show(),
- 'lock-key':a=>Lock.key(a.dataset.k),
  'lock-forgot':()=>Lock.forgot(),'lock-back':()=>Lock.paint(''),
 };
 function eraseAll(){const pics=Files.ids(),eu=Session.uid;const prev=S,k=S.settings;const n=defaultState();n.settings=Object.assign(n.settings,{userName:k.userName,theme:k.theme,lockEnabled:k.lockEnabled,pinHash:k.pinHash,pinSalt:k.pinSalt,bio:k.bio,autoLockMin:k.autoLockMin,trackExpenses:k.trackExpenses});S=n;audit('erase','app','','All records erased');try{Store.save(S);localStorage.removeItem(STORAGE_KEY+'.preRestore');}catch(x){S=prev;VER++;toast('Could not erase','error');return;}VER++;Sheet.closeAll();Sync.touch();toast('All records erased','success');Files.wait=new Set();Files.clear(eu);pics.forEach(i=>{try{MFCloud.store.delFile(eu,i).catch(()=>{});}catch(e){}});go('overview');}
@@ -113,6 +115,7 @@ const BIND={
  'gs-q':t=>{$('#gs-res').innerHTML=searchHTML(t.value);},
  'll-src':t=>{LL.src=t.value;$('#loanlist').innerHTML=loanListHTML();},
  
+ 'st-from':t=>{ST.from=t.value;render();},'st-to':t=>{ST.to=t.value;render();},'set-ntime':t=>{if(/^\d\d:\d\d$/.test(t.value)){commit(s=>{s.settings.notifyTime=t.value;});toast('Alerts will come at '+fmtTime(t.value),'success');}},'set-secure':t=>{commit(s=>{s.settings.secure=t.checked;});try{AndroidBridge.setSecure(t.checked);}catch(e){}},
  'set-bio':async t=>{const want=t.checked;const ok=await Bio.ask(want?'Turn on fingerprint unlock':'Turn off fingerprint unlock');if(!ok){t.checked=!want;toast('Not confirmed','error');return;}commit(s=>{s.settings.bio=want;audit('security','app','','Fingerprint unlock turned '+(want?'on':'off'));});toast(want?'Fingerprint unlock is on':'Fingerprint unlock is off','success');},
  'set-hide':t=>{commit(s=>{s.settings.hideBalances=t.checked;});render();},
  'set-exp':t=>{commit(s=>{s.settings.trackExpenses=t.checked;});render();},
@@ -120,7 +123,7 @@ const BIND={
  'set-backupdays':t=>{commit(s=>{s.settings.backupDays=+t.value;});render();},
  'set-remdays':t=>{commit(s=>{s.settings.reminderDays=+t.value;});render();},
  'set-reviewdays':t=>{commit(s=>{s.settings.reviewDays=+t.value;});render();},
- 'set-notify':async t=>{if(t.checked&&'Notification' in window){let p=Notification.permission;if(p!=='granted'){try{p=await Notification.requestPermission();}catch(e){}}if(p!=='granted'){t.checked=false;toast('Notification permission was not granted','error');return;}}commit(s=>{s.settings.notify=t.checked;});toast(t.checked?'Notifications on — shown when you open the app':'Notifications off');}
+ 'set-notify':async t=>{if(t.checked&&!window.AndroidBridge&&'Notification' in window){let p=Notification.permission;if(p!=='granted'){try{p=await Notification.requestPermission();}catch(e){}}if(p!=='granted'){t.checked=false;toast('Notification permission was not granted','error');return;}}commit(s=>{s.settings.notify=t.checked;});toast(t.checked?'Notifications are on':'Notifications are off');}
 };
 const LIVE_BINDS=new Set(['ll-q','pl-q','tf-q','gs-q']);
 document.addEventListener('click',e=>{
@@ -151,14 +154,19 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&TX&&TX.el===Sheet.top()&&e.target.tagName==='INPUT'){e.preventDefault();if(TX.step===2)ACT['tx-review']();}
 });
 ['pointerdown','keydown','scroll','touchstart'].forEach(ev=>window.addEventListener(ev,()=>{lastActivity=Date.now();},{passive:true}));
-setInterval(()=>{const m=+S.settings.autoLockMin;if(Session.uid&&!Lock.locked&&S.settings.lockEnabled&&m>0&&Date.now()-lastActivity>m*60000)Lock.show();},10000);
-let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden){hiddenAt=Date.now();return;}if(!Session.uid)return;const m=+S.settings.autoLockMin;if(!Lock.locked&&S.settings.lockEnabled&&m>0&&hiddenAt&&Date.now()-hiddenAt>m*60000)Lock.show();else if(!Lock.locked){VER++;if(!Sheet.stack.length)softRender();}if(Date.now()-hiddenAt>15000||Sync.st==='offline'||Sync.st==='error')Sync.now();else if(Sync.hasPending())Sync.run(Sync._gen);});
+setInterval(()=>{const m=+S.settings.autoLockMin;if(Session.uid&&!Lock.locked&&S.settings.lockEnabled&&m>0&&Date.now()-lastActivity>Math.max(m,1)*60000)Lock.show();},10000);
+let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden){hiddenAt=Date.now();Markup.run();Alerts.flush();return;}if(!Session.uid)return;const held=Lock.hold>Date.now();Lock.hold=0;autoKick();if(Lock.locked&&Bio.on()&&!Bio._r&&Date.now()-hiddenAt>1500)Bio.unlock();const m=+S.settings.autoLockMin;if(!held&&!Lock.locked&&S.settings.lockEnabled&&m>0&&hiddenAt&&Date.now()-hiddenAt>m*60000)Lock.show();else if(!Lock.locked){VER++;if(!Sheet.stack.length)softRender();}if(Date.now()-hiddenAt>15000||Sync.st==='offline'||Sync.st==='error')Sync.now();else if(Sync.hasPending())Sync.run(Sync._gen);});
 window.addEventListener('online',()=>{if(Session.uid)Sync.now();});
 window.addEventListener('offline',()=>{if(Session.uid)Sync.set('offline');});
 window.addEventListener('hashchange',()=>{NAV_DEPTH++;Sheet.closeAll();render();});
 window.addEventListener('scroll',()=>{$('#topbar').classList.toggle('scrolled',window.scrollY>4);},{passive:true});
 window.addEventListener('storage',e=>{if(!Session.uid||!e.newValue)return;if(e.key===STORAGE_KEY){try{S=migrate(JSON.parse(e.newValue));VER++;softRender();}catch(_){}}else if(Sync.meta&&e.key===Sync.metaKey()){try{const m=JSON.parse(e.newValue);Object.keys(m.recs).forEach(k=>{if(!Sync.meta.recs[k]||Sync.meta.recs[k][0]<m.recs[k][0])Sync.meta.recs[k]=m.recs[k];});Sync.meta.base=m.base;}catch(_){}}});
 if(window.matchMedia){try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);}catch(e){}}
+/* PIN keys answer on touch, not on release */
+$('#lock').addEventListener('pointerdown',e=>{const k=e.target.closest('[data-k]');if(k&&Lock.locked){e.preventDefault();k.classList.add('dn');setTimeout(()=>k.classList.remove('dn'),130);Lock.key(k.dataset.k);}});
+$('#lock').addEventListener('click',e=>{const k=e.target.closest('[data-k]');if(k&&e.detail===0&&Lock.locked)Lock.key(k.dataset.k);});
+/* a picker opens another app for a moment; that is not leaving */
+document.addEventListener('click',e=>{if(e.target.closest('input[type=file],label:has(input[type=file]),[data-act=backup-export],[data-act=rep-csv],[data-act=tx-csv],[data-act=tx-csv-all],[data-act=loan-print],[data-act=rep-print],[data-act=google],[data-v=s]'))Lock.hold=Date.now()+300000;},true);
 /* chart tooltips */
 (()=>{const tip=document.createElement('div');tip.id='tip';tip.setAttribute('role','tooltip');document.body.appendChild(tip);
  const show=g=>{const p=g.dataset.tip.split('|');tip.innerHTML=`<b>${esc(p[0])}</b>${p.slice(1).map(x=>`<span>${esc(x)}</span>`).join('')}`;const r=g.getBoundingClientRect();tip.classList.add('on');const w=tip.offsetWidth;tip.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+r.width/2-w/2))+'px';tip.style.top=Math.max(8,r.top-tip.offsetHeight+8)+'px';};

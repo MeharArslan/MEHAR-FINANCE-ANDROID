@@ -26,7 +26,7 @@ const Sync={
  stop(){this._gen++;clearTimeout(this._t);clearTimeout(this._retry);if(this._unsub){try{this._unsub();}catch(e){}this._unsub=null;}this.uid=null;this.meta=null;this._busy=false;this._again=false;this._since=0;this.st='idle';},
  set(st,err){this.st=st;this.err=err||'';paintSync();},
  /* Uploads shortly after the last edit, and never later than 4 seconds after the first one. */
- touch(){if(!this.uid)return;if(this.st==='synced')this.st='pending';paintSync();const n=Date.now();if(!this._since)this._since=n;clearTimeout(this._t);this._t=setTimeout(()=>{this._since=0;this.run(this._gen);},Math.max(0,Math.min(800,this._since+4000-n)));},
+ touch(){if(!this.uid)return;autoKick();if(this.st==='synced')this.st='pending';paintSync();const n=Date.now();if(!this._since)this._since=n;clearTimeout(this._t);this._t=setTimeout(()=>{this._since=0;this.run(this._gen);},Math.max(0,Math.min(800,this._since+4000-n)));},
  dirty(){
   const out=[];if(!this.meta)return out;const f=this.flat(S),R=this.meta.recs,C=this.meta.conflicts;
   for(const[key,obj]of f){if(C[key])continue;const r=R[key];const h=this.hashOf(key,obj);
@@ -58,7 +58,7 @@ const Sync={
     if(!this.meta.legacyCloud){const raw=await api.legacy(uid);if(g!==this._gen)return;
      if(raw){try{this.adopt(migrate(JSON.parse(raw)),false);}catch(e){console.error(e);}}
      this.meta.legacyCloud=true;}
-    this.meta.loaded=true;if(this.firstLoad){this.firstLoad=false;softRender();}
+    this.meta.loaded=true;if(this.firstLoad){this.firstLoad=false;softRender();}autoKick();
     this.saveMeta();
    }
    let stuck=0;for(let guard=0;guard<200;guard++){
@@ -109,11 +109,11 @@ const Sync={
    if((local&&!c.del&&lh===rh)||(!local&&c.del)){mark();continue;}
    const isDirty=local?(!rec||!!rec[2]||rec[1]!==lh):!!(rec&&!rec[2]);
    if(c.kind==='s'){if(c.del)continue;const base=M.base[c.key]||this.singles(defaultState())[c.key];const merged=isDirty?this.merge3(c.key,base,local,obj):obj;mark();puts.push([c.key,merged]);changed=true;continue;}
-   if(!isDirty){mark();puts.push([c.key,c.del?null:obj]);changed=true;continue;}
+   if(!isDirty||(c.kind==='t'&&c.rid.startsWith('tx_mk_')&&local&&!(local.edits&&local.edits.length)&&!(local.voided&&local.voidReason!=='auto'))){mark();puts.push([c.key,c.del?null:obj]);changed=true;continue;}
    M.conflicts[c.key]={rev:c.rev,del:c.del,data:c.data,kind:c.kind,seen:new Date().toISOString()};
   }
   if(puts.length)this.write(puts);
-  this.saveMeta();if(changed)softRender();
+  this.saveMeta();if(changed){autoKick();softRender();}
  },
  write(puts){
   const idx={};

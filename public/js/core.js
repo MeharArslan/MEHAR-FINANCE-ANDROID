@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.1.0';
+const APP_VERSION='2.2.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -111,7 +111,7 @@ const isPersonal=s=>srcGroup(s)==='personal';
 const FREQ={none:'No fixed schedule','one-time':'One-time payment',weekly:'Weekly',fortnightly:'Fortnightly',monthly:'Monthly',custom:'Custom / official schedule'};
 const METHODS=['Cash','Bank transfer','JazzCash','Easypaisa','Cheque','Card','Other'];
 const LOAN_TX=['principal','advance','repayment','interest','fee','charge_payment','adjustment','settlement'];
-const ALL_TX=LOAN_TX.concat(['expense','income']);
+const ALL_TX=LOAN_TX.concat(['expense','income','transfer']);
 const DEFAULT_EXP=[['household','Household'],['groceries','Groceries'],['utilities','Electricity / gas / water'],['transport','Transport / fuel'],['medical','Medical'],['family','Baby / family'],['shopping','Shopping'],['bills','Bills'],['other','Other']];
 const DEFAULT_INC=[['salary','Salary'],['business','Business'],['other_income','Other income']];
 
@@ -121,7 +121,7 @@ const DEFAULT_INC=[['salary','Salary'],['business','Business'],['other_income','
 const LEGACY_KEY='meharFinance.v1',SCHEMA=1;
 let STORAGE_KEY=null;
 let LOAD_ERROR=null;
-function defaultSettings(){return{setupDone:true,userName:'',theme:'system',hideBalances:false,lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0,trackExpenses:true,reminderDays:7,backupDays:30,reviewDays:30,lastBackup:null,notify:false,lastNotified:'',sidebarCollapsed:false,recent:{},voiceLang:'en-PK'};}
+function defaultSettings(){return{setupDone:true,userName:'',theme:'system',hideBalances:false,lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0,trackExpenses:true,reminderDays:7,backupDays:30,reviewDays:30,lastBackup:null,notify:true,notifyTime:'09:00',secure:false,lastNotified:'',sidebarCollapsed:false,recent:{},voiceLang:'en-PK'};}
 function defaultState(){return{schemaVersion:SCHEMA,people:[],loans:[],transactions:[],reminders:[],reminderState:{},cash:{},categories:{expense:DEFAULT_EXP.map(([id,name])=>({id,name})),income:DEFAULT_INC.map(([id,name])=>({id,name}))},audit:[],settings:defaultSettings()};}
 /* Removes sample records that older versions could insert. A sample loan on which
    the user recorded a genuine entry is kept in full, so nothing real is lost. */
@@ -140,7 +140,7 @@ function migrate(d){
  if(d.reminderState&&typeof d.reminderState==='object'&&!Array.isArray(d.reminderState))out.reminderState=d.reminderState;
  if(d.categories&&Array.isArray(d.categories.expense)&&Array.isArray(d.categories.income))out.categories=d.categories;
  if(d.cash&&typeof d.cash==='object'&&!Array.isArray(d.cash))out.cash=d.cash;
- out.settings=Object.assign(defaultSettings(),d.settings||{});out.settings.setupDone=true;
+ out.settings=Object.assign(defaultSettings(),d.settings||{});out.settings.setupDone=true;if(!d.settings||d.settings.notifyTime===undefined)out.settings.notify=true;
  if(!out.settings.recent||typeof out.settings.recent!=='object')out.settings.recent={};
  out.loans.forEach(l=>{if(!Array.isArray(l.providerChecks))l.providerChecks=[];if(!Array.isArray(l.attachments))l.attachments=[];if(!Array.isArray(l.customSchedule))l.customSchedule=[];});
  out.schemaVersion=SCHEMA;return stripDemo(out);
@@ -289,12 +289,12 @@ function txLabel(t,l){const lent=l&&l.direction==='lent';switch(t.type){
  case 'principal':return lent?'Money given':'Money taken';case 'advance':return lent?'More money given':'More money taken';
  case 'repayment':return lent?'Money received back':'Money paid back';case 'interest':return 'Interest charged';case 'fee':return 'Fee / charge';
  case 'charge_payment':return lent?'Fee / interest received':'Fee / interest paid';case 'adjustment':return 'Verified adjustment';case 'settlement':return 'Settlement adjustment';
- case 'expense':return 'Expense';case 'income':return 'Income';}return t.type;}
+ case 'expense':return 'Expense';case 'income':return 'Income';case 'transfer':return t.to==='cash'?'Cash withdrawal':'Money moved';}return t.type;}
 function cashFlow(t,l){if(t.type==='expense')return -1;if(t.type==='income')return 1;if(!l)return 0;const lent=l.direction==='lent';
  if(t.type==='principal'||t.type==='advance')return lent?-1:1;if(t.type==='repayment'||t.type==='charge_payment')return lent?1:-1;return 0;}
 /* Effect of a transaction on the loan's total outstanding. */
 function owedEffect(t){switch(t.type){case 'principal':case 'advance':case 'interest':case 'fee':return t.amountPaisa;case 'repayment':case 'charge_payment':return -t.amountPaisa;case 'adjustment':case 'settlement':return t.delta||0;}return 0;}
-function catName(t){const list=t.type==='income'?S.categories.income:S.categories.expense;const c=list.find(c=>c.id===t.category);return c?c.name:(t.category||'Uncategorised');}
+function catName(t){if(t.label)return t.label;const list=t.type==='income'?S.categories.income:S.categories.expense;const c=list.find(c=>c.id===t.category);return c?c.name:(t.category||'Uncategorised');}
 function sortTx(a,b){return a.date===b.date?(a.createdAt<b.createdAt?1:-1):(a.date<b.date?1:-1);}
 
 /* ============================ 6. REMINDERS ============================ */

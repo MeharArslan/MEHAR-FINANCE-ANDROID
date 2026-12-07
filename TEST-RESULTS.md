@@ -1,3 +1,7 @@
+# Version 2.2.0 (7 Dec 2026)
+
+34 new browser checks plus all earlier suites (44, 56 and 18) and the 2,400-loan comparison pass: markup, alert planning, SMS planning, statement arithmetic and PDF, withdrawal, own-words category, lock screen. Alarms, notifications and SMS sending are Android code and first run for real in the APK.
+
 # Version 2.1.0 (7 Dec 2026)
 
 44 new browser checks, plus the 74 earlier checks and the 2,400-loan ledger comparison, all pass: contacts, 50,000 grouping, keyboard, payment proof on two devices, balance, activity log, fingerprint, Google token sign-in, live update. Android parts (contact list, fingerprint prompt, camera, Google page) were simulated; they first run for real in the APK.

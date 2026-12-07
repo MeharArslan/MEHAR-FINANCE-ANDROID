@@ -1,5 +1,6 @@
 package com.meharfinance.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentValues
@@ -15,6 +16,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.content.pm.PackageManager
+import android.provider.Settings
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.ContactsContract
@@ -57,6 +59,7 @@ class MainActivity : Activity() {
     private var pendingSaveBytes: ByteArray? = null
     private var cameraUri: Uri? = null
     private var googleToken: String? = null
+    private var route = ""
     private lateinit var topBar: View
     private lateinit var bottomBar: View
 
@@ -64,6 +67,8 @@ class MainActivity : Activity() {
         private const val REQUEST_OPEN_FILE = 4101
         private const val REQUEST_SAVE_FILE = 4102
         private const val REQUEST_CONTACT = 4103
+        private const val REQUEST_NOTIFY = 4201
+        private const val REQUEST_SMS = 4202
         private const val GOOGLE_URL = "https://mehar-finance-app.firebaseapp.com/google?state="
         private const val HOST = "mehar-finance-app.web.app"
         private const val APP_URL = "https://mehar-finance-app.web.app/"
@@ -99,6 +104,7 @@ class MainActivity : Activity() {
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         applyBars(night)
         readGoogleIntent(intent)
+        if (savedInstanceState == null) readRoute(intent)
 
         if (prefs().getBoolean("legacyChecked", false)) {
             val restored = savedInstanceState != null && webView.restoreState(savedInstanceState) != null
@@ -188,7 +194,43 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readGoogleIntent(intent)
+        readRoute(intent)
     }
+
+    /** A tapped notification says which screen to open. */
+    private fun readRoute(incoming: Intent?) {
+        val target = incoming?.getStringExtra("route") ?: return
+        if (!target.startsWith("#/")) return
+        route = target
+        js("window.MFRoute&&window.MFRoute()")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (requestCode == REQUEST_NOTIFY) js("window.MFPerm&&window.MFPerm('notify',$granted)")
+        if (requestCode == REQUEST_SMS) js("window.MFPerm&&window.MFPerm('sms',$granted)")
+    }
+
+    private fun askPermission(name: String, code: Int, settings: Intent) {
+        val key = "asked-$name"
+        val before = prefs().getBoolean(key, false)
+        if (!before || shouldShowRequestPermissionRationale(name)) {
+            prefs().edit().putBoolean(key, true).apply()
+            requestPermissions(arrayOf(name), code)
+            return
+        }
+        // The phone will not show the question again, so open the place where it can be allowed.
+        try {
+            startActivity(settings)
+        } catch (_: Exception) {
+        }
+        val what = if (code == REQUEST_SMS) "sms" else "notify"
+        js("window.MFPerm&&window.MFPerm('$what',false)")
+    }
+
+    private fun appSettings(): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
 
     @Suppress("DEPRECATION")
     private fun canUseBiometric(): Boolean {
@@ -358,6 +400,64 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setDark(dark: Boolean) {
             runOnUiThread { applyBars(dark) }
+        }
+
+        @JavascriptInterface
+        fun setSchedule(json: String) {
+            Reminders.save(applicationContext, json)
+        }
+
+        @JavascriptInterface
+        fun testNotify() {
+            Reminders.addTest(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun takeSent(): String = Reminders.takeSent(applicationContext)
+
+        @JavascriptInterface
+        fun takeRoute(): String {
+            val target = route
+            route = ""
+            return target
+        }
+
+        @JavascriptInterface
+        fun notifyState(): String = if (Reminders.canNotify(applicationContext)) "on" else "ask"
+
+        @JavascriptInterface
+        fun askNotify() {
+            runOnUiThread {
+                val settings = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    askPermission(Manifest.permission.POST_NOTIFICATIONS, REQUEST_NOTIFY, settings)
+                } else {
+                    try {
+                        startActivity(settings)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun smsState(): String = when {
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "none"
+            Reminders.canSms(applicationContext) -> "on"
+            else -> "ask"
+        }
+
+        @JavascriptInterface
+        fun askSms() {
+            runOnUiThread { askPermission(Manifest.permission.SEND_SMS, REQUEST_SMS, appSettings()) }
+        }
+
+        @JavascriptInterface
+        fun setSecure(on: Boolean) {
+            runOnUiThread {
+                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
 
         @JavascriptInterface

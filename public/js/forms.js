@@ -1,7 +1,8 @@
 'use strict';
 /* Transaction wizard, loan form and every other entry form */
 /* ============================ 10. ADD TRANSACTION WIZARD ============================ */
-const TXT={lend:{t:'I gave money',d:'Maine paise diye',ic:'up',tone:'out'},borrow:{t:'I took money',d:'Maine paise liye',ic:'down',tone:'in'},receive:{t:'I got money back',d:'Mere paise wapis milay',ic:'down',tone:'in'},repay:{t:'I paid money back',d:'Maine paise wapis kiye',ic:'up',tone:'out'},expense:{t:'I spent money',d:'Kharcha: ghar, bill',ic:'cart',tone:'out'},income:{t:'I earned money',d:'Aamdani: tankhwah',ic:'cash',tone:'in'},fee:{t:'Loan fee or interest',d:'Fee, markup ya charges',ic:'percent',tone:'nc'}};
+const TXT={lend:{t:'I gave money',d:'Maine paise diye',ic:'up',tone:'out'},borrow:{t:'I took money',d:'Maine paise liye',ic:'down',tone:'in'},receive:{t:'I got money back',d:'Mere paise wapis milay',ic:'down',tone:'in'},repay:{t:'I paid money back',d:'Maine paise wapis kiye',ic:'up',tone:'out'},expense:{t:'I spent money',d:'Kharcha: khana, bill, petrol',ic:'cart',tone:'out'},income:{t:'I earned money',d:'Aamdani: tankhwah',ic:'cash',tone:'in'},withdraw:{t:'I withdrew cash',d:'Bank ya JazzCash se nikale',ic:'refresh',tone:'nc'},fee:{t:'Loan fee or interest',d:'Fee, markup ya charges',ic:'percent',tone:'nc'}};
+const OTHER_CAT=['other','other_income'];
 let TX=null,LAST_FP={fp:'',t:0};
 function openTx(pre){
  pre=pre||{};const rc=S.settings.recent||{};
@@ -14,13 +15,13 @@ function openTx(pre){
 }
 function txRender(){if(!TX)return;const body=Sheet.body(TX.el);Sheet.title(TX.el,TX.step===1?'Add transaction':TX.step===2?TXT[TX.type].t:'Review & save');
  body.innerHTML=`<div class="steps"><i class="on"></i><i class="${TX.step>=2?'on':''}"></i><i class="${TX.step>=3?'on':''}"></i></div>`+(TX.step===1?txStep1():TX.step===2?txStep2():txStep3());body.scrollTop=0;fillThumbs(body);}
-function txStep1(){const show=Object.keys(TXT).filter(k=>S.settings.trackExpenses||(k!=='expense'&&k!=='income'));const SR=!window.AndroidBridge&&(window.SpeechRecognition||window.webkitSpeechRecognition);
- return `<div class="tiles">${show.map(k=>`<button class="tile ${k==='fee'?'wide':''}" data-act="tx-type" data-type="${k}"><span class="ti ${TXT[k].tone}">${I(TXT[k].ic)}</span><span><b>${TXT[k].t}</b><br><small>${TXT[k].d}</small></span></button>`).join('')}</div>
+function txStep1(){const show=Object.keys(TXT).filter(k=>S.settings.trackExpenses||!['expense','income','withdraw'].includes(k));const SR=!window.AndroidBridge&&(window.SpeechRecognition||window.webkitSpeechRecognition);
+ return `<div class="tiles">${show.map(k=>`<button class="tile" data-act="tx-type" data-type="${k}"><span class="ti ${TXT[k].tone}">${I(TXT[k].ic)}</span><span><b>${TXT[k].t}</b><br><small>${TXT[k].d}</small></span></button>`).join('')}</div>
  ${SR?`<button class="voice-btn" data-act="tx-voice" id="voice-btn">${I('mic')}<span>Speak it — e.g. “Repaid 5000 for car loan”</span></button>`:''}
  ${TX.voiceErr?`<div class="note warn" style="margin-top:12px">${I('alert')}<div>${esc(TX.voiceErr)}</div></div>`:''}`;}
 function loanOption(l,sel){const b=info(l).b;return `<option value="${esc(l.id)}" ${sel===l.id?'selected':''}>${esc(l.title.includes(counterparty(l))?l.title:l.title+', '+counterparty(l))} (${S.settings.hideBalances?'••••':fmtMoney(b.totalOwed)})</option>`;}
 function amountField(name,label,val,big){return `<label class="field"><span>${label}</span><div class="amount-input ${big?'big':''}"><b>Rs</b><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(groupAmount(val))}" ${big?'autofocus':''} aria-label="${esc(label)}"></div></label>`;}
-function dateMethod(withMethod){return `<div class="row2"><label class="field"><span>Date</span><input type="date" name="date" value="${esc(TX.date)}" max="${U.today()}"></label>${withMethod?`<label class="field"><span>Method</span><select name="method">${opts(METHODS.map(m=>[m,m]),TX.method)}</select></label>`:'<div></div>'}</div>`;}
+function dateMethod(withMethod){return `<div class="row2"><label class="field"><span>Date</span><input type="date" name="date" value="${esc(TX.date)}" max="${U.today()}"></label>${withMethod?`<label class="field"><span>${TX.type==='expense'?'Paid from':TX.type==='income'?'Received in':'Method'}</span><select name="method">${opts(METHODS.map(m=>[m,m]),TX.method)}</select></label>`:'<div></div>'}</div>`;}
 function txStep2(){
  const t=TX.type;let h=TX.voice?`<div class="note info">${I('mic')}<div>Filled from voice: “${esc(TX.voice)}”. <b>Check every field</b> before continuing.</div></div>`:'';
  if(TX.errs&&TX.errs.length)h+=`<div class="errors"><ul>${TX.errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`;
@@ -56,9 +57,12 @@ function txStep2(){
   h+=`<div class="chips wrap">${[['fee','Fee / service charge'],['interest','Interest / markup']].map(([k,lb])=>`<label class="chip"><input type="radio" name="chargeKind" value="${k}" ${TX.chargeKind===k?'checked':''}>${lb}</label>`).join('')}</div>`;
   if(l)h+=`<div class="note">${I('info')}<div>Unpaid charges recorded on this loan: <b>${money(info(l).b.remainingCharges)}</b>. Enter the amount exactly as charged by the ${lent?'agreement':'lender'} — the app never estimates fees.</div></div>`;
   h+=amountField('amount','Amount',TX.amount,true)+dateMethod(TX.chargeMode==='paid')+`<label class="field"><span>Note (optional)</span><input name="note" value="${esc(TX.note)}" maxlength="200" placeholder="e.g. late fee as per SMS"></label>`;
+ }else if(t==='withdraw'){
+  const a=ACCTS.map(([k,l])=>[k,`${l} (${S.settings.hideBalances?'••••':fmtMoney(cashNow().acc[k])})`]);
+  h+=amountField('amount','Amount',TX.amount,true)+`<div class="row2"><label class="field"><span>Taken from</span><select name="mvFrom">${opts(a,TX.mvFrom||'bank')}</select></label><label class="field"><span>Now in</span><select name="mvTo">${opts(a,TX.mvTo||'cash')}</select></label></div>`+dateMethod(false)+`<label class="field"><span>Note (optional)</span><input name="note" value="${esc(TX.note)}" maxlength="200"></label><p class="hint" style="margin:0 0 14px">This only moves your own money, so the total stays the same.</p>`;
  }else{
   const list=t==='income'?S.categories.income:S.categories.expense;if(!TX.category)TX.category=(S.settings.recent||{})['cat_'+t]||'';
-  h+=amountField('amount','Amount',TX.amount,true)+`<label class="field"><span>Category</span><select name="category"><option value="" ${!TX.category?'selected':''} disabled>Choose a category</option>${list.map(c=>`<option value="${esc(c.id)}" ${TX.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>`+dateMethod(true)+`<label class="field"><span>Note (optional)</span><input name="note" value="${esc(TX.note)}" maxlength="200"></label>`;
+  h+=amountField('amount','Amount',TX.amount,true)+`<label class="field"><span>Category</span><select name="category" data-txchange><option value="" ${!TX.category?'selected':''} disabled>Choose a category</option>${list.map(c=>`<option value="${esc(c.id)}" ${TX.category===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>`+(OTHER_CAT.includes(TX.category)?`<label class="field"><span>${t==='income'?'Where did it come from?':'What was it for?'}</span><input name="catOther" value="${esc(TX.catOther||'')}" maxlength="60" placeholder="Write anything" autocomplete="off"></label>`:'')+dateMethod(true)+`<label class="field"><span>Note (optional)</span><input name="note" value="${esc(TX.note)}" maxlength="200"></label>`;
  }
  if(!(t==='fee'&&TX.chargeMode==='owed'))h+=proofField(TX.receipts,'tx');
  h+=`</form><div class="sheet-actions"><button class="btn secondary" data-act="tx-back">Back</button><button class="btn primary" data-act="tx-review">Review</button></div>`;
@@ -66,7 +70,7 @@ function txStep2(){
 }
 function txCollect(){const f=TX&&TX.el.querySelector('#txf');if(!f)return;const d=new FormData(f);
  if(d.has('target')){const v=d.get('target');if(v==='new'){TX.mode='new';TX.loanId=null;}else{TX.mode='existing';TX.loanId=v;}}
- ['personId','newName','newPhone','amount','chargePart','date','method','note','ref','category','loanId','src','chargeKind','chargeMode'].forEach(k=>{if(d.has(k))TX[k]=String(d.get(k));});
+ ['mvFrom','mvTo','catOther','personId','newName','newPhone','amount','chargePart','date','method','note','ref','category','loanId','src','chargeKind','chargeMode'].forEach(k=>{if(d.has(k))TX[k]=String(d.get(k));});
 }
 /* Build the exact set of records that will be saved. Nothing is written here. */
 function txPlan(){
@@ -90,6 +94,7 @@ function txPlan(){
   const dir=t==='receive'?'lent':'borrowed';const l=getLoan(TX.loanId);if(!l||l.direction!==dir){P.errs.push('Select a loan');return P;}
   P.loanRef=l;const b=info(l).b;let cp=0;
   if(String(TX.chargePart||'').trim()){const c=U.parseAmount(TX.chargePart);if(!c.ok){P.errs.push('Interest/fee portion: '+c.error);return P;}cp=c.value;if(cp>a){P.errs.push('Interest/fee portion cannot exceed the total amount');return P;}}
+  else if(Markup.ok(l)&&b.remainingCharges>0){cp=Math.min(a,b.remainingCharges);P.markupFirst=cp;}
   const pp=a-cp;
   if(cp>0){const avail=Math.max(0,b.remainingCharges);if(cp>avail){P.unrecorded=cp-avail;P.txns.push(base({type:TX.chargeKind==='interest'?'interest':'fee',loanId:l.id,personId:l.personId||null,amountPaisa:P.unrecorded,note:'Charge recorded with payment'+(TX.note?' — '+TX.note.trim():''),autoCharge:true}));}
    P.txns.push(base({type:'charge_payment',loanId:l.id,personId:l.personId||null,amountPaisa:cp,chargeKind:TX.chargeKind}));}
@@ -100,8 +105,10 @@ function txPlan(){
   if(TX.chargeMode==='owed'){P.txns.push(base({type:kind,loanId:l.id,personId:l.personId||null,method:''}));P.after=b.totalOwed+a;}
   else{const avail=Math.max(0,b.remainingCharges);if(a>avail){P.unrecorded=a-avail;P.txns.push(base({type:kind,loanId:l.id,personId:l.personId||null,amountPaisa:P.unrecorded,method:'',autoCharge:true}));}P.txns.push(base({type:'charge_payment',loanId:l.id,personId:l.personId||null,chargeKind:kind}));P.after=b.totalOwed-a+P.unrecorded;}
  }else{
+  if(t==='withdraw'){const a=TX.mvFrom||'bank',b=TX.mvTo||'cash';if(a===b){P.errs.push('Choose two different places');return P;}P.txns.push(base({type:'transfer',from:a,to:b,method:'',loanId:null,personId:null}));return P;}
   const list=t==='income'?S.categories.income:S.categories.expense;if(!list.find(c=>c.id===TX.category)){P.errs.push('Choose a category');return P;}
-  P.txns.push(base({type:t,category:TX.category,loanId:null,personId:null}));
+  const ot=OTHER_CAT.includes(TX.category)?(TX.catOther||'').trim().slice(0,60):'';if(OTHER_CAT.includes(TX.category)&&!ot){P.errs.push(t==='income'?'Write where it came from':'Write what it was for');return P;}
+  P.txns.push(base({type:t,category:TX.category,label:ot||undefined,loanId:null,personId:null}));
  }
  return P;
 }
@@ -109,9 +116,10 @@ function txStep3(){
  const P=TX.plan;const l=P.loanRef;const a=U.parseAmount(TX.amount).value;
  let rows=`<div class="kv"><span>Type</span><span>${esc(TXT[TX.type].t)}</span></div>`;
  if(l)rows+=`<div class="kv"><span>Loan</span><span>${esc(l.title)}${P.loan?' <span class="badge pos">new</span>':''}</span></div><div class="kv"><span>${l.direction==='lent'?'Given to':'Taken from'}</span><span>${esc(P.person?P.person.name:counterparty(l))}${P.person?' <span class="badge pos">new person</span>':''}</span></div>`;
- if(TX.type==='expense'||TX.type==='income')rows+=`<div class="kv"><span>Category</span><span>${esc(catName({type:TX.type,category:TX.category}))}</span></div>`;
+ if(TX.type==='expense'||TX.type==='income')rows+=`<div class="kv"><span>Category</span><span>${esc(catName({type:TX.type,category:TX.category,label:OTHER_CAT.includes(TX.category)?TX.catOther:''}))}</span></div>`;
  rows+=`<div class="kv"><span>Date</span><span>${U.fmtDate(TX.date)}</span></div>`;
- if(TX.method&&!(TX.type==='fee'&&TX.chargeMode==='owed'))rows+=`<div class="kv"><span>Method</span><span>${esc(TX.method)}</span></div>`;
+ if(TX.type==='withdraw')rows+=`<div class="kv"><span>Moved</span><span>${acctName(P.txns[0].from)} to ${acctName(P.txns[0].to)}</span></div>`;
+ if(TX.method&&TX.type!=='withdraw'&&!(TX.type==='fee'&&TX.chargeMode==='owed'))rows+=`<div class="kv"><span>Method</span><span>${esc(TX.method)}</span></div>`;
  if(TX.ref)rows+=`<div class="kv"><span>Reference</span><span>${esc(TX.ref)}</span></div>`;
  if((TX.receipts||[]).length)rows+=`<div class="kv"><span>Payment proof</span><span class="thumbs end">${proofThumbs(TX.receipts)}</span></div>`;
  if(TX.note)rows+=`<div class="kv"><span>Note</span><span>${esc(TX.note)}</span></div>`;
@@ -119,6 +127,7 @@ function txStep3(){
  h+=`<div class="review"><div class="review-top"><span class="muted" style="font-size:13px">${esc(TXT[TX.type].t)}</span><span class="num">${fmtMoney(a)}</span></div>${rows}</div>`;
  h+=`<div style="font-size:12.5px;color:var(--text-3);margin:-2px 0 8px">Entries that will be saved:</div><div class="list" style="margin-bottom:12px">${P.txns.map(t=>`<div class="li static" style="min-height:44px;padding:6px 2px"><div class="li-main"><div class="li-t" style="font-size:13.5px">${esc(txLabel(t,l))}${t.autoCharge?' <span class="badge warn">charge incurred</span>':''}</div></div><div class="li-r" style="font-size:13.5px">${fmtMoney(t.amountPaisa)}</div></div>`).join('')}</div>`;
  if(l&&P.before!=null)h+=`<div class="preview"><span>${l.direction==='lent'?'You will get':'You have to pay'}</span><span><span class="num">${fmtMoney(P.before)}</span> → <span class="num ${P.after<P.before?'pos':''}">${fmtMoney(P.after)}</span></span></div>`;
+ if(P.markupFirst)h+=`<div class="note">${I('info')}<div>${fmtMoney(P.markupFirst)} of this covers the markup first.</div></div>`;
  if(P.unrecorded)h+=`<div class="note warn">${I('info')}<div>${fmtMoney(P.unrecorded)} is more than the unpaid charges already recorded, so it will also be recorded as a ${TX.chargeKind==='interest'?'interest':'fee'} charge incurred on this date. Go back if that is not correct.</div></div>`;
  if(P.excess)h+=`<div class="note neg">${I('alert')}<div><b>This is ${fmtMoney(P.excess)} more than the remaining principal.</b> If part of it is interest or a fee, go back and enter it as the interest/fee portion. Otherwise you can record the excess as an overpayment credit.<label class="check" style="color:var(--text)"><input type="checkbox" id="tx-excess" ${TX.confirmExcess?'checked':''}><span>Yes, record ${fmtMoney(P.excess)} as an overpayment credit</span></label></div></div>`;
  h+=`<div class="sheet-actions"><button class="btn secondary" data-act="tx-back">Back</button><button class="btn primary" data-act="tx-save" id="tx-save-btn">${I('check')}Confirm & save</button></div>`;
@@ -192,7 +201,7 @@ function openLoanForm(id,pre){
  if(v.direction==='lent'&&!isPersonal(v.sourceType))v.sourceType='person';
  LFS={id:l?l.id:null,attachments:l?U.clone(l.attachments||[]):[],custom:l?(l.customSchedule||[]).map(r=>({date:r.date,amount:U.amtStr(r.amountPaisa)})):[{date:'',amount:''}]};
  if(!LFS.custom.length)LFS.custom=[{date:'',amount:''}];
- const el=Sheet.open(l?'Edit loan':'New loan',loanFormHTML(v,l),{wide:true});LFS.el=el;lfToggle();
+ const el=Sheet.open(l?'Edit loan':'New loan',loanFormHTML(v,l),{wide:true});LFS.el=el;lfToggle();Markup.wire(el);
 }
 function loanFormHTML(v,l){
  const ps=people();
@@ -210,8 +219,9 @@ function loanFormHTML(v,l){
   <div class="row2"><label class="field"><span>Start date</span><input type="date" name="startDate" value="${esc(v.startDate)}" max="${U.today()}"></label>${l?'<div></div>':lfAmt('fee','Upfront fee / charges (optional)',v.fee,'Recorded as a separate fee entry')}</div>
   ${lfAmt('contractual','Contractual total repayable (optional)',v.contractual,'Only if the lender stated a total — used for the schedule')}
  </div>
+ ${Markup.form(l,!l)}
  <div class="form-section"><h4>Repayment terms <span style="text-transform:none;letter-spacing:0;font-weight:500">— optional for informal loans</span></h4>
-  <div class="row2"><label class="field"><span>Rate</span><select name="rateType" data-lfchange>${opts([['none','No interest / unknown'],['annual','Annual %'],['monthly','Monthly %']],v.rateType)}</select></label><label class="field" data-show="rate"><span>Rate %</span><input name="rateValue" inputmode="decimal" value="${esc(v.rateValue)}" placeholder="e.g. 24"></label></div>
+  <div class="row2 ${v.rateType==='none'?'hide':''}"><label class="field"><span>Rate</span><select name="rateType" data-lfchange>${opts([['none','No interest / unknown'],['annual','Annual %'],['monthly','Monthly %']],v.rateType)}</select></label><label class="field" data-show="rate"><span>Rate %</span><input name="rateValue" inputmode="decimal" value="${esc(v.rateValue)}" placeholder="e.g. 24"></label></div>
   <label class="field"><span>Repayment frequency</span><select name="frequency" data-lfchange>${opts(Object.entries(FREQ),v.frequency)}</select></label>
   <div data-show="periodic"><div class="row2">${lfAmt('installment','Installment amount',v.installment)}<label class="field"><span>Number of installments</span><input name="installmentsCount" inputmode="numeric" value="${esc(v.installmentsCount)}" placeholder="If known"></label></div></div>
   <div class="row2"><label class="field" data-show="due1"><span data-lbl="due1">First due date</span><input type="date" name="firstDueDate" value="${esc(v.firstDueDate)}"></label><label class="field" data-show="due2"><span data-lbl="due2">Final due date</span><input type="date" name="finalDueDate" value="${esc(v.finalDueDate)}"></label></div>
@@ -258,6 +268,7 @@ function lfSave(){
  let fee=0;if(!old&&(d.fee||'').trim()){const r=U.parseAmount(d.fee);if(!r.ok)errs.push('Fee: '+r.error);else fee=r.value;}
  let contr=0;if((d.contractual||'').trim()){const r=U.parseAmount(d.contractual);if(!r.ok)errs.push('Contractual total: '+r.error);else{contr=r.value;if(pr.ok&&contr<pr.value)errs.push('Contractual total repayable cannot be less than the principal');}}
  let rv=0;if(d.rateType!=='none'){rv=Number(String(d.rateValue).trim());if(!String(d.rateValue).trim()||!isFinite(rv)||rv<0||rv>1000)errs.push('Enter a valid rate % (0–1000)');}
+ const mk=Markup.read(d,errs);
  const fq=d.frequency;let inst=0,cnt=0;const fd=(d.firstDueDate||'').trim(),ld=(d.finalDueDate||'').trim();let custom=[];
  if(['weekly','fortnightly','monthly'].includes(fq)){const r=U.parseAmount(d.installment);if(!r.ok)errs.push('Installment amount: '+r.error);else inst=r.value;if(!U.validDate(fd))errs.push('Enter the first due date');
   if(String(d.installmentsCount).trim()){cnt=Number(d.installmentsCount);if(!Number.isInteger(cnt)||cnt<1||cnt>600)errs.push('Number of installments must be a whole number between 1 and 600');}}
@@ -269,7 +280,7 @@ function lfSave(){
  if(errs.length){$('#lf-errs',LFS.el).innerHTML=`<div class="errors"><ul>${errs.map(e=>`<li>${esc(e)}</li>`).join('')}</ul></div>`;Sheet.body(LFS.el).scrollTop=0;return;}
  const cpName=newPerson?newPerson.name:pid?getPerson(pid).name:(d.providerName||'').trim();
  const title=(d.title||'').trim()||(dir==='lent'?'Given to ':(isPersonal(src)?'Taken from ':''))+cpName;
- const fields={title:title.slice(0,80),sourceType:src,personId:(dir==='lent'||isPersonal(src))?pid:null,providerName:(dir==='lent'||isPersonal(src))?'':(d.providerName||'').trim().slice(0,80),receivedPaisa:rec,startDate:d.startDate,rateType:d.rateType,rateValue:d.rateType==='none'?0:rv,contractualTotalPaisa:contr,frequency:fq,installmentPaisa:['weekly','fortnightly','monthly'].includes(fq)?inst:0,installmentsCount:cnt,firstDueDate:fq==='custom'||fq==='none'?'':(U.validDate(fd)?fd:''),finalDueDate:fq==='custom'?'':(U.validDate(ld)?ld:''),customSchedule:fq==='custom'?custom:[],paymentMethod:d.paymentMethod,reference:(d.reference||'').trim(),notes:(d.notes||'').trim(),attachments:LFS.attachments};
+ const fields={markup:mk,title:title.slice(0,80),sourceType:src,personId:(dir==='lent'||isPersonal(src))?pid:null,providerName:(dir==='lent'||isPersonal(src))?'':(d.providerName||'').trim().slice(0,80),receivedPaisa:rec,startDate:d.startDate,rateType:d.rateType,rateValue:d.rateType==='none'?0:rv,contractualTotalPaisa:contr,frequency:fq,installmentPaisa:['weekly','fortnightly','monthly'].includes(fq)?inst:0,installmentsCount:cnt,firstDueDate:fq==='custom'||fq==='none'?'':(U.validDate(fd)?fd:''),finalDueDate:fq==='custom'?'':(U.validDate(ld)?ld:''),customSchedule:fq==='custom'?custom:[],paymentMethod:d.paymentMethod,reference:(d.reference||'').trim(),notes:(d.notes||'').trim(),attachments:LFS.attachments};
  let newId=null;
  const ok=commit(s=>{
   if(newPerson){s.people.push(newPerson);audit('create','person',newPerson.id,'Added person '+newPerson.name);}
@@ -329,8 +340,8 @@ function openTxEdit(id){
  const list=t.type==='income'?S.categories.income:S.categories.expense;
  EDIT_PROOF={list:(t.receipts||[]).slice()};const pr=t.type==='principal';
  const teEl=Sheet.open(pr?'Payment proof':'Edit entry',`<div id="te-err"></div><form id="te" novalidate>${pr?`<div class="hide">`:''}${adj?`<div class="note">${I('info')}<div>Adjustment amounts can’t be edited — delete it and record a new verified adjustment instead.</div></div>`:amountField('amount','Amount',U.amtStr(t.amountPaisa))}
-  <div class="row2"><label class="field"><span>Date</span><input type="date" name="date" value="${esc(t.date)}" max="${U.today()}"></label>${t.type==='interest'||t.type==='fee'||adj?'<div></div>':`<label class="field"><span>Method</span><select name="method">${opts(METHODS.map(m=>[m,m]),t.method)}</select></label>`}</div>
-  ${t.type==='expense'||t.type==='income'?`<label class="field"><span>Category</span><select name="category">${list.map(c=>`<option value="${esc(c.id)}" ${c.id===t.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>`:''}
+  <div class="row2"><label class="field"><span>Date</span><input type="date" name="date" value="${esc(t.date)}" max="${U.today()}"></label>${t.type==='interest'||t.type==='fee'||adj?'<div></div>':`<label class="field"><span>${t.type==='expense'?'Paid from':t.type==='income'?'Received in':'Method'}</span><select name="method">${opts(METHODS.map(m=>[m,m]),t.method)}</select></label>`}</div>
+  ${t.type==='expense'||t.type==='income'?`<label class="field"><span>Category</span><select name="category">${list.map(c=>`<option value="${esc(c.id)}" ${c.id===t.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>${t.label?`<label class="field"><span>What was it for?</span><input name="label" value="${esc(t.label)}" maxlength="60"></label>`:''}`:''}
   <label class="field"><span>Reference</span><input name="ref" value="${esc(t.reference||'')}" maxlength="40"></label><label class="field"><span>Note</span><input name="note" value="${esc(t.note||'')}" maxlength="200"></label>
   <label class="field"><span>Reason for correction (optional)</span><input name="reason" maxlength="200" placeholder="e.g. typed wrong amount"></label>${pr?'</div>':''}${cashFlow(t,l)?proofField(EDIT_PROOF.list,'edit'):''}</form>
   <div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Cancel</button><button class="btn primary" data-act="te-save" data-id="${esc(t.id)}">${pr?'Save':'Save correction'}</button></div>`);fillThumbs(teEl);
@@ -343,9 +354,9 @@ async function saveTxEdit(id,el){
  const l=t.loanId?getLoan(t.loanId):null;
  if(l&&t.type==='repayment'&&amt>t.amountPaisa){const b=info(l).b;const newRem=b.remainingPrincipal-(amt-t.amountPaisa);if(newRem<0){const r=await confirmBox({title:'Repayment exceeds principal',body:`With this change, repayments exceed the remaining principal by <b>${fmtMoney(-newRem)}</b>. Save anyway and record it as an overpayment credit?`,ok:'Record as credit'});if(!r)return;}}
  const now=new Date().toISOString();
- if(amt===t.amountPaisa&&d.date===t.date&&(d.method===undefined||d.method===t.method)&&(!d.category||d.category===t.category)&&(d.ref||'').trim()===(t.reference||'')&&(d.note||'').trim()===(t.note||'')){/* only the pictures changed */if(commit(s=>{const T=s.transactions.find(x=>x.id===id);if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;T.updatedAt=now;audit('update','transaction',id,'Payment proof updated for '+txLabel(T,l));})){Sheet.closeAll();toast('Saved','success');render();}return;}
+ if(amt===t.amountPaisa&&d.date===t.date&&(d.method===undefined||d.method===t.method)&&(!d.category||d.category===t.category)&&(d.ref||'').trim()===(t.reference||'')&&(d.note||'').trim()===(t.note||'')&&(d.label===undefined||d.label.trim()===t.label)){/* only the pictures changed */if(commit(s=>{const T=s.transactions.find(x=>x.id===id);if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;T.updatedAt=now;audit('update','transaction',id,'Payment proof updated for '+txLabel(T,l));})){Sheet.closeAll();toast('Saved','success');render();}return;}
  const ok=commit(s=>{const T=s.transactions.find(x=>x.id===id);(T.edits=T.edits||[]).push({at:now,before:{amountPaisa:T.amountPaisa,date:T.date,note:T.note,method:T.method,category:T.category},reason:(d.reason||'').trim()});
-  const before=fmtMoney(T.amountPaisa)+' '+T.date;T.amountPaisa=amt;T.date=d.date;if(d.method!==undefined)T.method=d.method;if(d.category)T.category=d.category;T.reference=(d.ref||'').trim();T.note=(d.note||'').trim();T.updatedAt=now;if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;
+  const before=fmtMoney(T.amountPaisa)+' '+T.date;T.amountPaisa=amt;T.date=d.date;if(d.method!==undefined)T.method=d.method;if(d.category)T.category=d.category;if(T.label){const lb=(d.label||'').trim();if(OTHER_CAT.includes(T.category)&&lb)T.label=lb;else delete T.label;}T.reference=(d.ref||'').trim();T.note=(d.note||'').trim();T.updatedAt=now;if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;
   audit('update','transaction',id,`Corrected ${txLabel(T,l)}: ${before} → ${fmtMoney(amt)} ${d.date}`+(d.reason?' — '+d.reason:''));});
  if(!ok)return;Sheet.closeAll();toast('Entry corrected — balances recalculated','success');render();
 }
@@ -431,11 +442,11 @@ function printLoan(id){
 }
 function openReminderForm(loanId){
  const ls=loans().filter(isOpen);
- Sheet.open('New reminder',`<div id="rf-err"></div><form id="rf" novalidate><label class="field"><span>Title</span><input name="title" maxlength="80" placeholder="e.g. Call about the payment" autofocus></label><label class="field"><span>Date</span><input type="date" name="date" value="${U.addDays(U.today(),1)}"></label><label class="field"><span>Related loan (optional)</span><select name="loanId"><option value="">None</option>${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===loanId?'selected':''}>${esc(l.title)}</option>`).join('')}</select></label><label class="field"><span>Note (optional)</span><input name="note" maxlength="200"></label></form><div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Cancel</button><button class="btn primary" data-act="rf-save">Save reminder</button></div>`);
+ Sheet.open('New reminder',`<div id="rf-err"></div><form id="rf" novalidate><label class="field"><span>Title</span><input name="title" maxlength="80" placeholder="e.g. Call about the payment" autofocus></label><div class="row2"><label class="field"><span>Date</span><input type="date" name="date" value="${U.addDays(U.today(),1)}"></label><label class="field"><span>Time</span><input type="time" name="time" value="${esc(S.settings.notifyTime||'09:00')}"></label></div><label class="field"><span>Related loan (optional)</span><select name="loanId"><option value="">None</option>${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===loanId?'selected':''}>${esc(l.title)}</option>`).join('')}</select></label><label class="field"><span>Note (optional)</span><input name="note" maxlength="200"></label></form><div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Cancel</button><button class="btn primary" data-act="rf-save">Save reminder</button></div>`);
 }
 function saveReminder(el){const d=Object.fromEntries(new FormData(el.querySelector('#rf')));const errs=[];if(!(d.title||'').trim())errs.push('Enter a title');if(!U.validDate(d.date))errs.push('Enter a valid date');
  if(errs.length){el.querySelector('#rf-err').innerHTML=`<div class="errors">${errs.map(esc).join('<br>')}</div>`;return;}
- if(commit(s=>{const id=U.uid('rm');s.reminders.push({id,title:d.title.trim(),date:d.date,loanId:d.loanId||null,note:(d.note||'').trim(),done:false,createdAt:new Date().toISOString()});audit('create','reminder',id,'Reminder: '+d.title.trim());})){Sheet.close(el);toast('Reminder saved','success');render();}}
+ if(commit(s=>{const id=U.uid('rm');s.reminders.push({id,title:d.title.trim(),date:d.date,time:/^\d\d:\d\d$/.test(d.time)?d.time:'09:00',loanId:d.loanId||null,note:(d.note||'').trim(),done:false,createdAt:new Date().toISOString()});audit('create','reminder',id,'Reminder: '+d.title.trim());})){Sheet.close(el);toast('Reminder saved','success');render();}}
 function openSnooze(key){
  const el=Sheet.open('Snooze reminder',`<div class="list">${[[1,'Tomorrow'],[3,'In 3 days'],[7,'In a week']].map(([d,l])=>`<button class="li" data-act="snooze-do" data-key="${esc(key)}" data-d="${d}"><div class="li-ic">${I('clock')}</div><div class="li-main"><div class="li-t">${l}</div><div class="li-s">${U.fmtDate(U.addDays(U.today(),d))}</div></div></button>`).join('')}</div><div class="hint" style="margin-top:8px">Snoozing does not record any payment.</div>`);return el;
 }
