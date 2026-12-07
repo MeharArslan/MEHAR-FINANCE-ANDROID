@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#F2F4FA">
+<meta name="description" content="Mehar Finance keeps track of money you lend, borrow, spend and earn.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mehar Finance">
+<title>Mehar Finance</title>
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="is-boot">
+<div id="splash"><div class="sp-in"><span class="sp-glow"></span><svg class="sp-star" viewBox="0 0 56 56" aria-hidden="true"><g class="sp-f"><path d="M28,28L28.00,3.00L35.32,10.32z" fill="#FCE0A1" style="--i:0"/><path d="M28,28L35.32,10.32L45.68,10.32z" fill="#EAA630" style="--i:1"/><path d="M28,28L45.68,10.32L45.68,20.68z" fill="#F4BD58" style="--i:2"/><path d="M28,28L45.68,20.68L53.00,28.00z" fill="#C8841C" style="--i:3"/><path d="M28,28L53.00,28.00L45.68,35.32z" fill="#E09C2A" style="--i:4"/><path d="M28,28L45.68,35.32L45.68,45.68z" fill="#B06C0E" style="--i:5"/><path d="M28,28L45.68,45.68L35.32,45.68z" fill="#D38F23" style="--i:6"/><path d="M28,28L35.32,45.68L28.00,53.00z" fill="#B16D0F" style="--i:7"/><path d="M28,28L28.00,53.00L20.68,45.68z" fill="#E19D2B" style="--i:8"/><path d="M28,28L20.68,45.68L10.32,45.68z" fill="#C9851D" style="--i:9"/><path d="M28,28L10.32,45.68L10.32,35.32z" fill="#F5BF5C" style="--i:10"/><path d="M28,28L10.32,35.32L3.00,28.00z" fill="#ECA831" style="--i:11"/><path d="M28,28L3.00,28.00L10.32,20.68z" fill="#FDE2A4" style="--i:12"/><path d="M28,28L10.32,20.68L10.32,10.32z" fill="#F5C262" style="--i:13"/><path d="M28,28L10.32,10.32L20.68,10.32z" fill="#FFEBB8" style="--i:14"/><path d="M28,28L20.68,10.32L28.00,3.00z" fill="#F5C160" style="--i:15"/></g><g class="sp-c"><path d="M13,28a15,15 0,1 1,30 0a15,15 0,1 1,-30 0z" fill="#FFE7AE"/><path d="M14.5,28a13.5,13.5 0,1 1,27 0a13.5,13.5 0,1 1,-27 0z" fill="#16215F"/><path class="sp-m" pathLength="1" d="M20.86,33.88V22.12L28.00,30.10L35.14,22.12V33.88" fill="none" stroke="#FFD978" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></g></svg><b>Mehar Finance</b><small>Your money, clear and safe</small><i class="sp-bar"><i></i></i></div></div>
+<div id="auth"></div>
+<div id="app">
+ <aside class="sidebar" aria-label="Main navigation">
+  <a class="sb-brand" href="#/overview"><span data-mark></span><b class="sb-label">Mehar Finance</b></a>
+  <nav id="sb-nav"></nav>
+  <div class="sb-foot"><a class="sb-user" id="sb-user" href="#/profile"></a><button class="sb-item" data-act="sb-toggle" aria-label="Collapse menu"><span id="sb-tg-ic"></span><span class="sb-label">Collapse</span></button></div>
+ </aside>
+ <div class="main">
+  <header class="topbar" id="topbar">
+   <a class="brand" href="#/overview" aria-label="Mehar Finance overview"><span data-mark></span><b>Mehar Finance</b></a>
+   <div class="tb-title" id="tb-title"></div><div class="spacer"></div>
+   <a class="sync-pill" href="#/sync" id="tb-sync"></a>
+   <button class="icon-btn" data-act="search" aria-label="Search" id="tb-search"></button>
+   <a class="icon-btn" href="#/reminders" aria-label="Reminders" id="tb-bell"></a>
+  </header>
+  <main id="view" tabindex="-1"></main>
+ </div>
+ <nav class="bottomnav" id="bottomnav" aria-label="Primary"></nav>
+ <button class="fab" data-act="add-tx" id="fab" aria-label="Add a transaction"></button>
+</div>
+<div id="sheets"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="lock" role="dialog" aria-modal="true" aria-label="App locked"></div>
+<div id="print-root"></div>
+<noscript>Mehar Finance needs JavaScript. Turn it on and reload.</noscript>
+<script defer src="/js/cloud.js"></script>
+<script defer src="/js/core.js"></script>
+<script defer src="/js/sync.js"></script>
+<script defer src="/js/auth.js"></script>
+<script defer src="/js/features.js"></script>
+<script defer src="/js/views.js"></script>
+<script defer src="/js/forms.js"></script>
+<script defer src="/js/data.js"></script>
+<script defer src="/js/main.js"></script>
+</body>
+</html>

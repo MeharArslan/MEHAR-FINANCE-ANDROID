@@ -1,0 +1,14 @@
+{
+  "name": "mehar-finance-web-src",
+  "private": true,
+  "description": "Only needed when web-src/*.js changes. public/js/cloud.js is already built.",
+  "scripts": {
+    "build": "esbuild cloud.src.js google.src.js --bundle --minify --format=iife --target=chrome80 --outdir=../public/js --entry-names=[name] --legal-comments=none && mv ../public/js/cloud.src.js ../public/js/cloud.js && mv ../public/js/google.src.js ../public/js/google.js"
+  },
+  "dependencies": {
+    "firebase": "13.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

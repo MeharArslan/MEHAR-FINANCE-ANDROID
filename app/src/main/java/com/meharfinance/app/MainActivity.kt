@@ -1,0 +1,550 @@
+package com.meharfinance.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.content.pm.PackageManager
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.ContactsContract
+import android.provider.MediaStore
+import android.util.Base64
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.LinearLayout
+import android.widget.Toast
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.security.SecureRandom
+import org.json.JSONObject
+
+/**
+ * Runs the Mehar Finance web app inside the phone.
+ *
+ * The app files are bundled in the APK but served under the real hosting address, so:
+ *  - the app opens instantly and works with no internet,
+ *  - Firebase sign-in, the saved session and offline records all use one stable origin.
+ */
+class MainActivity : Activity() {
+    private lateinit var webView: WebView
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastBackPress = 0L
+    private var appLoaded = false
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingSaveBytes: ByteArray? = null
+    private var cameraUri: Uri? = null
+    private var googleToken: String? = null
+    private lateinit var topBar: View
+    private lateinit var bottomBar: View
+
+    companion object {
+        private const val REQUEST_OPEN_FILE = 4101
+        private const val REQUEST_SAVE_FILE = 4102
+        private const val REQUEST_CONTACT = 4103
+        private const val GOOGLE_URL = "https://mehar-finance-app.firebaseapp.com/google?state="
+        private const val HOST = "mehar-finance-app.web.app"
+        private const val APP_URL = "https://mehar-finance-app.web.app/"
+        private const val LEGACY_URL = "file:///android_asset/legacy.html"
+        private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+            "img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
+    }
+
+    private fun prefs() = getSharedPreferences("mehar", MODE_PRIVATE)
+    private fun legacyFile() = File(filesDir, "legacy-v1.json")
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        webView = WebView(this)
+        webView.setBackgroundColor(Color.rgb(22, 33, 95))
+        val settings: WebSettings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.allowFileAccess = true
+        settings.allowContentAccess = true
+        settings.javaScriptCanOpenWindowsAutomatically = false
+        settings.setSupportMultipleWindows(false)
+        settings.setSupportZoom(false)
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.textZoom = 100
+        webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+        webView.webViewClient = AppClient()
+        webView.webChromeClient = AppChrome()
+        setContentView(buildLayout())
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        applyBars(night)
+        readGoogleIntent(intent)
+
+        if (prefs().getBoolean("legacyChecked", false)) {
+            val restored = savedInstanceState != null && webView.restoreState(savedInstanceState) != null
+            if (restored) appLoaded = true else openApp()
+        } else {
+            webView.loadUrl(LEGACY_URL)
+            handler.postDelayed({ openApp() }, 3000)
+        }
+    }
+
+    private fun openApp() {
+        if (appLoaded || isFinishing) return
+        appLoaded = true
+        webView.loadUrl(APP_URL)
+        handler.postDelayed({ webView.clearHistory() }, 1500)
+    }
+
+    /** Keeps the app clear of the status bar, the gesture bar and the keyboard on every Android version. */
+    private fun buildLayout(): View {
+        topBar = View(this)
+        bottomBar = View(this)
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0))
+        root.addView(webView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(bottomBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val keyboard = insets.getInsets(WindowInsets.Type.ime())
+                setHeight(topBar, bars.top)
+                setHeight(bottomBar, maxOf(bars.bottom, keyboard.bottom))
+                WindowInsets.CONSUMED
+            }
+        }
+        return root
+    }
+
+    private fun setHeight(view: View, height: Int) {
+        val params = view.layoutParams
+        if (params.height != height) {
+            params.height = height
+            view.layoutParams = params
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyBars(dark: Boolean) {
+        val top = if (dark) Color.rgb(11, 16, 34) else Color.rgb(242, 244, 250)
+        val bottom = if (dark) Color.rgb(19, 26, 51) else Color.WHITE
+        topBar.setBackgroundColor(top)
+        bottomBar.setBackgroundColor(bottom)
+        webView.setBackgroundColor(Color.rgb(22, 33, 95))
+        window.setBackgroundDrawableResource(R.color.lapis)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        } else {
+            window.statusBarColor = top
+            window.navigationBarColor = bottom
+            window.decorView.systemUiVisibility =
+                if (dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+
+    private fun js(code: String) {
+        runOnUiThread { if (::webView.isInitialized) webView.evaluateJavascript(code, null) }
+    }
+
+    /** The browser hands back a Google sign-in. Accepted only if it answers the request this app just made. */
+    private fun readGoogleIntent(incoming: Intent?) {
+        val data = incoming?.data ?: return
+        if (data.scheme != "meharfinance" || data.host != "google") return
+        incoming.data = null
+        val expected = prefs().getString("googleState", null)
+        val state = data.getQueryParameter("state")
+        val token = data.getQueryParameter("token")
+        if (expected.isNullOrEmpty() || expected != state || token.isNullOrEmpty()) return
+        prefs().edit().remove("googleState").apply()
+        googleToken = token
+        js("window.MFGoogleReady&&window.MFGoogleReady()")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readGoogleIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun canUseBiometric(): Boolean {
+        return try {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    getSystemService(BiometricManager::class.java)
+                        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                    getSystemService(BiometricManager::class.java).canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ->
+                    packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun askBiometric(title: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !canUseBiometric()) {
+            js("window.MFBio&&window.MFBio(false)")
+            return
+        }
+        try {
+            val prompt = BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setNegativeButton("Use PIN", mainExecutor) { _, _ -> js("window.MFBio&&window.MFBio(false)") }
+                .build()
+            prompt.authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                    js("window.MFBio&&window.MFBio(true)")
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    js("window.MFBio&&window.MFBio(false)")
+                }
+            })
+        } catch (_: Exception) {
+            js("window.MFBio&&window.MFBio(false)")
+        }
+    }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "")) {
+        "html" -> "text/html"
+        "js" -> "text/javascript"
+        "css" -> "text/css"
+        "svg" -> "image/svg+xml"
+        "png" -> "image/png"
+        "woff2" -> "font/woff2"
+        "webmanifest", "json" -> "application/json"
+        else -> "application/octet-stream"
+    }
+
+    private inner class AppClient : WebViewClient() {
+        /** Serves the bundled app for the app's own address. Firebase requests go to the network untouched. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url
+            if (url.scheme != "https" || url.host != HOST) return null
+            val path = (url.path ?: "/").trimStart('/')
+            if (path.startsWith("__/")) return null
+            val name = if (path.isEmpty()) "index.html" else path
+            val mime = mimeOf(name)
+            val headers = mapOf("Cache-Control" to "no-cache", "Content-Security-Policy" to CSP, "X-Content-Type-Options" to "nosniff")
+            return try {
+                val text = mime.startsWith("text/") || mime == "application/json" || mime == "image/svg+xml"
+                WebResourceResponse(mime, if (text) "utf-8" else null, 200, "OK", headers, assets.open(name))
+            } catch (_: IOException) {
+                WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, ByteArrayInputStream(ByteArray(0)))
+            }
+        }
+
+        /** Calls, WhatsApp and web links open in their own apps. */
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url
+            if (url.scheme == "https" && url.host == HOST) return false
+            val action = if (url.scheme == "tel") Intent.ACTION_DIAL else Intent.ACTION_VIEW
+            if (url.scheme == "https" || url.scheme == "tel" || url.scheme == "mailto" || url.scheme == "whatsapp") {
+                try {
+                    startActivity(Intent(action, url))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "No app can open this link", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return true
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            recreate()
+            return true
+        }
+    }
+
+    private inner class AppChrome : WebChromeClient() {
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?
+        ): Boolean {
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = filePathCallback
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "image/*", "application/octet-stream"))
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val wantsImage = fileChooserParams?.acceptTypes?.any { it.startsWith("image") } == true
+            if (wantsImage) intent.type = "image/*"
+            if (wantsImage) intent.removeExtra(Intent.EXTRA_MIME_TYPES)
+            cameraUri = null
+            var launch: Intent = intent
+            if (wantsImage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, "mehar-" + System.currentTimeMillis() + ".jpg")
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    }
+                    cameraUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    if (cameraUri != null) {
+                        val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                        camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
+                        camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        launch = Intent.createChooser(intent, "Add payment proof")
+                        launch.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
+                    }
+                } catch (_: Exception) {
+                    cameraUri = null
+                    launch = intent
+                }
+            }
+            return try {
+                startActivityForResult(launch, REQUEST_OPEN_FILE)
+                true
+            } catch (_: Exception) {
+                pendingFileCallback = null
+                Toast.makeText(this@MainActivity, "Could not open the file picker", Toast.LENGTH_SHORT).show()
+                false
+            }
+        }
+    }
+
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun saveLegacyState(raw: String) {
+            try {
+                if (!legacyFile().exists()) legacyFile().writeText(raw)
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun legacyDone() {
+            prefs().edit().putBoolean("legacyChecked", true).apply()
+            runOnUiThread { openApp() }
+        }
+
+        /** Records saved by version 1 of the app, or an empty string. */
+        @JavascriptInterface
+        fun getLegacyState(): String = try {
+            if (legacyFile().exists()) legacyFile().readText() else ""
+        } catch (_: Exception) {
+            ""
+        }
+
+        @JavascriptInterface
+        fun setDark(dark: Boolean) {
+            runOnUiThread { applyBars(dark) }
+        }
+
+        @JavascriptInterface
+        fun pickContact() {
+            runOnUiThread {
+                try {
+                    val pick = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                    startActivityForResult(pick, REQUEST_CONTACT)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Could not open contacts", Toast.LENGTH_SHORT).show()
+                    js("window.MFContact&&window.MFContact(null)")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun biometricAvailable(): Boolean = canUseBiometric()
+
+        @JavascriptInterface
+        fun biometricAsk(title: String) {
+            runOnUiThread { askBiometric(title) }
+        }
+
+        @JavascriptInterface
+        fun googleSignIn() {
+            val bytes = ByteArray(16)
+            SecureRandom().nextBytes(bytes)
+            val state = bytes.joinToString("") { b -> "%02x".format(b) }
+            prefs().edit().putString("googleState", state).apply()
+            runOnUiThread {
+                try {
+                    val open = Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_URL + state))
+                    val extras = Bundle()
+                    extras.putBinder("android.support.customtabs.extra.SESSION", null)
+                    open.putExtras(extras)
+                    startActivity(open)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "No browser found for Google sign-in", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        /** Returned once, then forgotten. */
+        @JavascriptInterface
+        fun takeGoogleToken(): String {
+            val token = googleToken ?: ""
+            googleToken = null
+            return token
+        }
+
+        @JavascriptInterface
+        fun saveBase64File(name: String, mime: String, base64: String) {
+            try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                runOnUiThread {
+                    pendingSaveBytes = bytes
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mime.ifBlank { "application/octet-stream" }
+                        putExtra(Intent.EXTRA_TITLE, name.substringAfterLast('/').take(120))
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    }
+                    try {
+                        startActivityForResult(intent, REQUEST_SAVE_FILE)
+                    } catch (_: Exception) {
+                        pendingSaveBytes = null
+                        Toast.makeText(this@MainActivity, "Could not open the save screen", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this@MainActivity, "Could not prepare the file", Toast.LENGTH_LONG).show() }
+            }
+        }
+
+        @JavascriptInterface
+        fun printPage() {
+            runOnUiThread {
+                try {
+                    val printManager = getSystemService(PRINT_SERVICE) as PrintManager
+                    printManager.print("Mehar Finance", webView.createPrintDocumentAdapter("Mehar Finance"), PrintAttributes.Builder().build())
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Printing is not available on this device", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** Name and number of the one contact the user tapped. No contacts permission is needed for this. */
+    private fun readContact(uri: Uri?): String {
+        if (uri == null) return "null"
+        return try {
+            val columns = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return "null"
+                val result = JSONObject()
+                result.put("name", cursor.getString(0) ?: "")
+                result.put("phone", cursor.getString(1) ?: "")
+                // These two characters end a line in older JavaScript.
+                result.toString().replace("\u2028", " ").replace("\u2029", " ")
+            } ?: "null"
+        } catch (_: Exception) {
+            "null"
+        }
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_OPEN_FILE) {
+            val callback = pendingFileCallback
+            pendingFileCallback = null
+            val photo = cameraUri
+            cameraUri = null
+            val picked = data != null && (data.data != null || data.clipData != null)
+            if (photo != null && (resultCode != RESULT_OK || picked)) {
+                try {
+                    contentResolver.delete(photo, null, null)
+                } catch (_: Exception) {
+                }
+            }
+            if (resultCode == RESULT_OK && !picked && photo != null) {
+                callback?.onReceiveValue(arrayOf(photo))
+                return
+            }
+            val uris: Array<Uri>? = if (resultCode == RESULT_OK && data != null) {
+                val clip = data.clipData
+                val single = data.data
+                when {
+                    clip != null -> Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+                    single != null -> arrayOf(single)
+                    else -> null
+                }
+            } else null
+            callback?.onReceiveValue(uris)
+            return
+        }
+        if (requestCode == REQUEST_CONTACT) {
+            js("window.MFContact&&window.MFContact(" + readContact(if (resultCode == RESULT_OK) data?.data else null) + ")")
+            return
+        }
+        if (requestCode == REQUEST_SAVE_FILE) {
+            val bytes = pendingSaveBytes
+            pendingSaveBytes = null
+            val target = data?.data
+            if (resultCode == RESULT_OK && target != null && bytes != null) {
+                try {
+                    contentResolver.openOutputStream(target, "w")?.use { it.write(bytes) }
+                    Toast.makeText(this, "File saved", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Could not save the file. Try another folder.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::webView.isInitialized) webView.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    /** Back closes an open sheet first, then goes to the previous screen, then leaves the app. */
+    @Deprecated("Deprecated in Android API")
+    override fun onBackPressed() {
+        webView.evaluateJavascript("(function(){try{return !!(window.MFBack&&window.MFBack());}catch(e){return false;}})()") { handled ->
+            if (handled != "true") leaveApp()
+        }
+    }
+
+    private fun leaveApp() {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPress < 2000) {
+            moveTaskToBack(true)
+        } else {
+            lastBackPress = now
+            Toast.makeText(this, "Press back again to close", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+}
