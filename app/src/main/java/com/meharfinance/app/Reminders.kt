@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
@@ -94,7 +95,7 @@ object Reminders {
             val text = item.optString("sms")
             val fresh = late < 3 * HOUR && now - lastOpen < 35 * DAY
             if (phone.isNotEmpty() && text.isNotEmpty() && fresh && canSms(context)) sendSms(context, item, phone, text)
-            else notify(context, item.optString("id"), item.optString("title"), item.optString("text"), item.optString("href"))
+            else notify(context, item.optString("id"), item.optString("title"), item.optString("text"), item.optString("href"), item.optString("wa"))
         }
         schedule(context)
     }
@@ -133,14 +134,19 @@ object Reminders {
     fun canSms(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
-    fun notify(context: Context, id: String, title: String, text: String, href: String) {
+    fun notify(context: Context, id: String, title: String, text: String, href: String, whatsApp: String = "") {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
         channel.description = "Payments due, markup and follow-ups"
         manager.createNotificationChannel(channel)
-        val open = Intent(context, MainActivity::class.java)
-            .putExtra("route", href)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // A WhatsApp reminder opens the chat with the message already written.
+        val open = if (whatsApp.startsWith("https://wa.me/")) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(whatsApp)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(context, MainActivity::class.java)
+                .putExtra("route", href)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         val tap = PendingIntent.getActivity(
             context, id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
