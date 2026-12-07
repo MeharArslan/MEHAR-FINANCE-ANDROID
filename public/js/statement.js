@@ -17,7 +17,7 @@ function statement(){
 }
 function vStatement(){
  const s=statement();
- return moreBack()+head('Statement','',`<button class="btn primary" data-act="st-pdf">${I('download','sm')}Download PDF</button><button class="btn secondary" data-act="st-csv">CSV</button>`)+
+ return moreBack()+head('Statement','',`<button class="btn primary" data-act="st-pdf">${I('file','sm')}View statement</button><button class="btn secondary" data-act="st-csv">CSV</button>`)+
  `<div class="seg"><button class="${s.spend?'':'on'}" data-act="st-show" data-v="all">All money</button><button class="${s.spend?'on':''}" data-act="st-show" data-v="spend">My spending</button></div>
  <div class="chips">${[['month','This month'],['last','Last month'],['3m','3 months'],['year','This year'],['custom','Custom dates']].map(([k,l])=>`<button class="chip ${ST.range===k?'on':''}" data-act="st-range" data-v="${k}">${l}</button>`).join('')}</div>
  <div class="chips">${[['all','All accounts']].concat(ACCTS.map(a=>[a[0],a[1]])).map(([k,l])=>`<button class="chip ${ST.acct===k?'on':''}" data-act="st-acct" data-v="${k}">${l}</button>`).join('')}</div>
@@ -29,16 +29,16 @@ function statementCSV(){const s=statement();const rows=s.rows.map(r=>[r.t.date,r
 /* Small PDF writer: A4, Helvetica, text, boxes and shapes */
 const HW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
 function PDF(){
- const pages=[];let c=null;const n=v=>(+v).toFixed(2);const clean=s=>String(s==null?'':s).replace(/[−–—]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\u00a0/g,' ').replace(/[^\x20-\x7e\xa1-\xff]/g,'?');
+ const pages=[],svgs=[];let c=null,v=null;const hx=k=>`rgb(${k.map(x=>Math.round(x*255)).join()})`;const n=v=>(+v).toFixed(2);const clean=s=>String(s==null?'':s).replace(/[−–—]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/\u00a0/g,' ').replace(/[^\x20-\x7e\xa1-\xff]/g,'?');
  const o={W:595,H:842,
-  page(){c=[];pages.push(c);},
+  page(){c=[];pages.push(c);v=[];svgs.push(v);},
   width(s,z,b){let w=0;for(const ch of clean(s)){const k=ch.charCodeAt(0)-32;w+=HW[k]||556;}return w*z/1000*(b&&/[a-z]/i.test(s.replace('Rs',''))?1.06:1);},
   fit(s,z,max,b){s=clean(s);if(o.width(s,z,b)<=max)return s;while(s.length&&o.width(s+'...',z,b)>max)s=s.slice(0,-1);return s.trim()+'...';},
-  text(x,y,s,z,opt={}){s=clean(s);if(opt.right)x-=o.width(s,z,opt.bold);const[r,g,b]=opt.color||[.08,.11,.24];c.push(`BT /F${opt.bold?2:1} ${z} Tf ${r} ${g} ${b} rg ${n(x)} ${n(842-y)} Td (${s.replace(/([\\()])/g,'\\$1')}) Tj ET`);},
-  rect(x,y,w,h,col){c.push(`${col.join(' ')} rg ${n(x)} ${n(842-y-h)} ${n(w)} ${n(h)} re f`);},
-  line(x1,y1,x2,y2,col,w){c.push(`${col.join(' ')} RG ${w||.6} w ${n(x1)} ${n(842-y1)} m ${n(x2)} ${n(842-y2)} l S`);},
-  poly(p,col){c.push(`${col.join(' ')} rg ${p.map(([x,y],i)=>`${n(x)} ${n(842-y)} ${i?'l':'m'}`).join(' ')} h f`);},
-  on(i,fn){const k=c;c=pages[i];fn();c=k;},count:()=>pages.length,
+  text(x,y,s,z,opt={}){s=clean(s);v.push(`<text x="${n(x)}" y="${n(y)}" font-size="${z}" fill="${hx(opt.color||[.08,.11,.24])}"${opt.bold?' font-weight="700"':''}${opt.right?' text-anchor="end"':''}>${esc(s)}</text>`);if(opt.right)x-=o.width(s,z,opt.bold);const[r,g,b]=opt.color||[.08,.11,.24];c.push(`BT /F${opt.bold?2:1} ${z} Tf ${r} ${g} ${b} rg ${n(x)} ${n(842-y)} Td (${s.replace(/([\\()])/g,'\\$1')}) Tj ET`);},
+  rect(x,y,w,h,col){v.push(`<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${hx(col)}"/>`);c.push(`${col.join(' ')} rg ${n(x)} ${n(842-y-h)} ${n(w)} ${n(h)} re f`);},
+  line(x1,y1,x2,y2,col,w){v.push(`<path d="M${n(x1)} ${n(y1)}L${n(x2)} ${n(y2)}" stroke="${hx(col)}" stroke-width="${w||.6}"/>`);c.push(`${col.join(' ')} RG ${w||.6} w ${n(x1)} ${n(842-y1)} m ${n(x2)} ${n(842-y2)} l S`);},
+  poly(p,col){v.push(`<polygon points="${p.map(q=>q.map(n).join()).join(' ')}" fill="${hx(col)}"/>`);c.push(`${col.join(' ')} rg ${p.map(([x,y],i)=>`${n(x)} ${n(842-y)} ${i?'l':'m'}`).join(' ')} h f`);},
+  on(i,fn){const k=c,kv=v;c=pages[i];v=svgs[i];fn();c=k;v=kv;},view:()=>svgs.map((p,i)=>`<svg class="pg" viewBox="0 0 595 842" role="img" aria-label="Page ${i+1}">${p.join('')}</svg>`).join(''),count:()=>pages.length,
   bytes(title){const obj=[];const add=s=>{obj.push(s);return obj.length;};add('<< /Type /Catalog /Pages 2 0 R >>');add('');add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');const kids=[];
    pages.forEach(p=>{const st=p.join('\n');const s=add(`<< /Length ${st.length} >>\nstream\n${st}\nendstream`);kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${s} 0 R >>`)+' 0 R');});
    obj[1]=`<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${kids.length} >>`;const inf=add(`<< /Title (${clean(title).replace(/([\\()])/g,'\\$1')}) /Producer (Mehar Finance) >>`);
@@ -64,5 +64,5 @@ function statementPDF(){
   y+=h;d.line(L,y,R,y,lineC);});
  if(y+26>782){d.page();y=40;}d.rect(L,y,R-L,25,[.945,.957,.984]);d.text(L+72,y+16,s.spend?'Total':'Closing balance',9.5,{bold:1});if(s.spend)d.text(R-8,y+16,m(s.spent),10,{bold:1,right:1});else{d.text(R-168,y+16,m(s.tout),9,{bold:1,right:1});d.text(R-88,y+16,m(s.tin),9,{bold:1,right:1});d.text(R-8,y+16,m(s.closing),10,{bold:1,right:1});}
  const N=d.count();for(let i=0;i<N;i++)d.on(i,()=>{d.line(L,802,R,802,lineC);d.text(L,817,'Made from your own entries in Mehar Finance. This is not a bank document.',7.5,{color:grey});d.text(R,817,`Page ${i+1} of ${N}`,7.5,{color:grey,right:1});});
- download(`mehar-finance-${s.spend?'spending':'statement'}-${s.from}-to-${s.to}.pdf`,new Blob([d.bytes('Mehar Finance statement')],{type:'application/pdf'}),'application/pdf');toast('Statement ready','success');
+ RV.open(s.spend?'Spending statement':'Account statement',d.view(),()=>download(`mehar-finance-${s.spend?'spending':'statement'}-${s.from}-to-${s.to}.pdf`,new Blob([d.bytes('Mehar Finance statement')],{type:'application/pdf'}),'application/pdf'));
 }

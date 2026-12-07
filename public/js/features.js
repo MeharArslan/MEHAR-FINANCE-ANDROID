@@ -21,23 +21,58 @@ function cashNow(){
   const a=f*cashAmt(t,l);r.acc[acctOf(t.method)]+=a;r.list.push([t,a]);}
  ACCTS.forEach(([k])=>{r.total+=r.acc[k];});r.list.sort((a,b)=>sortTx(a[0],b[0]));CASH_MEMO={v:VER,day:U.today(),r};return r;
 }
-function cashSeries(days){const c=cashNow();const by={};c.list.forEach(([t,a])=>{by[t.date]=(by[t.date]||0)+a;});let v=c.total;const out=[];for(let i=0;i<days;i++){const d=U.addDays(U.today(),-i);out.unshift({d,v});v-=by[d]||0;}return out;}
+/* balance at the end of each day, worked back from today, with that day's money in and out */
+function cashSeries(range){
+ const c=cashNow(),t=U.today(),by={};let first=t;
+ const add=(x,e)=>{if(x.date>t)return;const b=by[x.date]||(by[x.date]={i:0,o:0});if(e>0)b.i+=e;else b.o-=e;if(x.date<first)first=x.date;};
+ if(c.set)S.transactions.forEach(x=>{const e=stEffect(x,'all');if(e)add(x,e);});else c.list.forEach(([x,a])=>add(x,a));
+ const age=U.daysBetween(first,t)+1,n=Math.max(7,range==='all'?Math.min(age+1,3650):Math.min(+range,age+1));
+ let v=c.total;const out=[];for(let i=0;i<n;i++){const d=U.addDays(t,-i),b=by[d]||{i:0,o:0};out.unshift({d,v,i:b.i,o:b.o});v-=b.i-b.o;/* money from before the app was used is not recorded: stop rather than draw a false minus */if(c.set&&c.total>=0&&v<0&&d<=S.cash.day&&i>0){out[0].i=out[0].o=0;break;}}return out;
+}
 function cashMonths(n){const cur=U.today().slice(0,7)+'-01',m={};const out=[];for(let i=n-1;i>=0;i--){const k=U.addMonths(cur,-i).slice(0,7);out.push(m[k]={m:k,inn:0,out:0});}
  for(const t of S.transactions){if(t.voided)continue;const l=t.loanId?getLoan(t.loanId):null;if(t.loanId&&!l)continue;const f=cashFlow(t,l),x=m[t.date.slice(0,7)];if(!f||!x)continue;x[f>0?'inn':'out']+=cashAmt(t,l);}return out;}
-function lineChart(pts,label){
- const hide=S.settings.hideBalances,W=560,H=210,l=hide?8:58,r=10,top=12,bot=26,ch=H-top-bot,cw=W-l-r;const vs=pts.map(p=>p.v);let hi=Math.max(...vs,0),lo=Math.min(...vs,0);if(hi===lo)hi=lo+10000;
- hi=hi>0?niceMax(hi/100)*100:0;lo=lo<0?-niceMax(-lo/100)*100:0;const X=i=>l+cw*i/(pts.length-1),Y=v=>top+ch*(hi-v)/(hi-lo);
- let g='';[hi,(hi+lo)/2,lo].forEach(v=>{g+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/>`;if(!hide)g+=`<text x="${l-8}" y="${Y(v)+4}" text-anchor="end" class="ax">${compact(v).replace('Rs ','')}</text>`;});
- let p=`M${X(0)},${Y(vs[0]).toFixed(1)}`;for(let i=1;i<pts.length;i++)p+=`H${X(i).toFixed(1)}V${Y(vs[i]).toFixed(1)}`;
- const step=cw/(pts.length-1);const hits=pts.map((q,i)=>`<rect class="ht" x="${(X(i)-step/2).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${H}" fill="transparent" data-tip="${esc(U.fmtDate(q.d)+'|'+(hide?'••••':fmtMoney(q.v)))}"/>`).join('');
- const last=pts.length-1;return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(label)}">${g}<path d="${p}V${Y(0)}H${X(0)}Z" class="area"/><path d="${p}" class="ln"/><circle cx="${X(last)}" cy="${Y(vs[last])}" r="5" class="pt"/><text x="${l}" y="${H-6}" class="ax">${U.fmtShort(pts[0].d)}</text><text x="${W-r}" y="${H-6}" text-anchor="end" class="ax">Today</text>${hits}</svg>`;
+const BC={range:'30',data:{}};
+const BC_R=[['7','1W','7 days'],['30','1M','30 days'],['90','3M','3 months'],['365','1Y','12 months'],['all','All','all time']];
+const bcBig=v=>S.settings.hideBalances?'Rs ••••':fmtMoney(v);
+function bcHead(p,o){return `<b class="bc-v ${p.v<0?'neg':''}">${bcBig(p.v)}</b>${o}`;}
+/* smooth line that never rises above or dips below the real values */
+function bcPath(P){const n=P.length;if(n<2)return '';const dx=[],m=[],t=[];for(let i=0;i<n-1;i++){dx[i]=P[i+1][0]-P[i][0];m[i]=(P[i+1][1]-P[i][1])/dx[i];}
+ t[0]=m[0];t[n-1]=m[n-2];for(let i=1;i<n-1;i++)t[i]=m[i-1]*m[i]<=0?0:2*m[i-1]*m[i]/(m[i-1]+m[i]);
+ let d=`M${P[0][0].toFixed(1)} ${P[0][1].toFixed(1)}`;for(let i=0;i<n-1;i++){const h=dx[i]/3;d+=`C${(P[i][0]+h).toFixed(1)} ${(P[i][1]+h*t[i]).toFixed(1)} ${(P[i+1][0]-h).toFixed(1)} ${(P[i+1][1]-h*t[i+1]).toFixed(1)} ${P[i+1][0].toFixed(1)} ${P[i+1][1].toFixed(1)}`;}return d;}
+function bcTicks(lo,hi){if(hi-lo<100){lo-=50000;hi+=50000;}const raw=(hi-lo)/3,p=Math.pow(10,Math.floor(Math.log10(raw))),st=[1,2,2.5,5,10].map(k=>k*p).find(k=>k>=raw);const o=[];for(let v=Math.floor(lo/st)*st;;v+=st){o.push(v);if(v>=hi)break;}return o;}
+function balChart(mini){
+ const id=mini?'m':'f',pts=cashSeries(BC.range),n=pts.length,last=pts[n-1],first=pts[0],hide=S.settings.hideBalances;
+ const start=first.v-first.i+first.o,ch=last.v-start,vs=pts.map(p=>p.v),hi=vs.indexOf(Math.max(...vs)),lo=vs.indexOf(Math.min(...vs)),inn=pts.reduce((s,p)=>s+p.i,0),out=pts.reduce((s,p)=>s+p.o,0);
+ const wide=innerWidth>=760,W=wide?620:344,r=hide?8:46,l=6,top=14,H=mini?168:196,B=mini?0:66,gap=mini?0:20,ax=24,cw=W-l-r;
+ const tk=bcTicks(Math.min(...vs),Math.max(...vs)),t0=tk[0],t1=tk[tk.length-1],X=i=>l+cw*i/(n-1),Y=v=>top+(H-top-6)*(t1-v)/(t1-t0);
+ let g='';tk.forEach(v=>{g+=`<line x1="${l}" x2="${W-r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="${v===0&&t0<0?'z0':'gl'}"/>`;if(!hide)g+=`<text x="${W-r+8}" y="${(Y(v)+4).toFixed(1)}" class="ax">${v===0?'0':compact(v).replace('Rs ','')}</text>`;});
+ const line=bcPath(pts.map((p,i)=>[X(i),Y(p.v)]));
+ let bars='';if(!mini){const by=H+gap+B/2,k=n<=31?1:n<=100?7:Math.ceil(n/13),bk=[];for(let e=n;e>0;e-=k){const a=Math.max(0,e-k),q=pts.slice(a,e);bk.push([X((a+e-1)/2),q.reduce((s,p)=>s+p.i,0),q.reduce((s,p)=>s+p.o,0)]);}
+  const mx=Math.max(...bk.map(b=>Math.max(b[1],b[2])),1),bw=Math.max(3,Math.min(14,cw/(n/k)*.62)),hh=v=>v?Math.max(2.5,(B/2-3)*v/mx):0;
+  bars=`<line x1="${l}" x2="${W-r}" y1="${by}" y2="${by}" class="gl"/>`+bk.map(([x,a,b])=>{const q=Math.max(l,Math.min(W-r-bw,x-bw/2)).toFixed(1);return (a?`<rect x="${q}" y="${(by-1-hh(a)).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh(a).toFixed(1)}" rx="2" class="c-in"/>`:'')+(b?`<rect x="${q}" y="${by+1}" width="${bw.toFixed(1)}" height="${hh(b).toFixed(1)}" rx="2" class="c-out"/>`:'');}).join('');}
+ const T=H+gap+B,dl=d=>n>200?U.fmtShort(d).split(' ')[1]+' ’'+d.slice(2,4):U.fmtShort(d),mid=Math.floor((n-1)/2);
+ const x=`<text x="${l}" y="${T+18}" class="ax">${dl(first.d)}</text>${n>4?`<text x="${X(mid)}" y="${T+18}" text-anchor="middle" class="ax">${dl(pts[mid].d)}</text>`:''}<text x="${W-r}" y="${T+18}" text-anchor="end" class="ax">Today</text>`;
+ const pct=start>0&&ch?Math.abs(ch/start*100):0,rest=`<span class="bc-d ${ch>0?'up':ch<0?'dn':''}">${ch>0?'▲':ch<0?'▼':''} ${ch?(hide?'••••':fmtMoney(Math.abs(ch)))+(pct&&pct<1000&&!hide?` (${pct<10?pct.toFixed(1):Math.round(pct)}%)`:''):'No change'}</span><small>${n<+BC.range||BC.range==='all'?'since '+U.fmtDate(first.d):'in '+BC_R.find(q=>q[0]===BC.range)[2]}</small>`;
+ const home=bcHead(last,rest);BC.data[id]={pts,X,Y,W,home};
+ const st=(k,v,c,s)=>`<div><span>${c?`<i class="${c}"></i>`:''}${k}</span><b>${hide?'••••':fmtMoney(v)}</b><small>${s}</small></div>`;
+ return `<div class="bc"><div class="bc-h" id="bch-${id}" aria-live="off">${home}</div><svg viewBox="0 0 ${W} ${T+ax}" class="chart bc-svg" data-bc="${id}" tabindex="0" role="img" aria-label="Balance from ${U.fmtDate(first.d)} to today${hide?'':`, now ${fmtMoney(last.v)}, highest ${fmtMoney(vs[hi])}, lowest ${fmtMoney(vs[lo])}`}"><defs><linearGradient id="bcg-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g0"/><stop offset="1" class="g1"/></linearGradient></defs>${g}<path d="${line}V${H-6}H${X(0).toFixed(1)}Z" fill="url(#bcg-${id})"/><path d="${line}" class="bc-ln"/>${bars}${x}<g class="bc-end"><circle cx="${X(n-1)}" cy="${Y(last.v).toFixed(1)}" r="9" class="halo"/><circle cx="${X(n-1)}" cy="${Y(last.v).toFixed(1)}" r="4.5" class="pt"/></g><g class="bc-x" visibility="hidden"><line y1="${top-8}" y2="${T}"/><circle r="5.5" class="pt"/></g></svg><div class="bc-r" role="group" aria-label="Period">${BC_R.map(([k,a,b])=>`<button data-act="bc-range" data-v="${k}" class="${BC.range===k?'on':''}" aria-pressed="${BC.range===k}" aria-label="${b}">${a}</button>`).join('')}</div>${mini?'':`<div class="bc-st">${st('Money in',inn,'c-in','came to you')}${st('Money out',out,'c-out','went out')}${st('Highest',vs[hi],'',U.fmtDate(pts[hi].d))}${st('Lowest',vs[lo],'',U.fmtDate(pts[lo].d))}</div>`}</div>`;
 }
+/* slide a finger along the graph to read any day */
+(()=>{let cur=null,idx=0;
+ const show=(s,i)=>{const D=BC.data[s.dataset.bc];if(!D)return;idx=i=Math.max(0,Math.min(D.pts.length-1,i));cur=s;const p=D.pts[i],x=D.X(i),g=s.querySelector('.bc-x');g.setAttribute('visibility','visible');const ln=g.querySelector('line');ln.setAttribute('x1',x);ln.setAttribute('x2',x);const c=g.querySelector('circle');c.setAttribute('cx',x);c.setAttribute('cy',D.Y(p.v));s.classList.add('scrub');
+  const h=S.settings.hideBalances,mv=[p.i?`<span class="bc-d up">+${h?'••••':fmtMoney(p.i)}</span>`:'',p.o?`<span class="bc-d out">−${h?'••••':fmtMoney(p.o)}</span>`:''].join('');$('#bch-'+s.dataset.bc).innerHTML=bcHead(p,mv+`<small>${U.fmtDate(p.d)}</small>`);};
+ const hide=()=>{if(!cur)return;const D=BC.data[cur.dataset.bc],h=$('#bch-'+cur.dataset.bc);if(cur.isConnected){cur.querySelector('.bc-x').setAttribute('visibility','hidden');cur.classList.remove('scrub');if(h&&D)h.innerHTML=D.home;}cur=null;};
+ const at=e=>{const s=e.target.closest&&e.target.closest('[data-bc]');if(!s){hide();return;}const D=BC.data[s.dataset.bc];if(!D)return;const r=s.getBoundingClientRect(),x=(e.clientX-r.left)*D.W/r.width;show(s,Math.round((x-D.X(0))/(D.X(1)-D.X(0))));};
+ ['pointerdown','pointermove'].forEach(v=>document.addEventListener(v,e=>{if(cur||e.target.closest&&e.target.closest('[data-bc]'))at(e);}));
+ ['pointerup','pointercancel'].forEach(v=>document.addEventListener(v,e=>{if(e.pointerType!=='mouse')hide();}));
+ document.addEventListener('keydown',e=>{const s=e.target.closest&&e.target.closest('[data-bc]');if(!s)return;const D=BC.data[s.dataset.bc];if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(s,(cur===s?idx:D.pts.length-1)+(e.key==='ArrowLeft'?-1:1));}else if(e.key==='Escape')hide();});
+ document.addEventListener('focusout',hide);})();
 function vBalance(){
  const c=cashNow();const first=!c.set;
  return moreBack()+`<section class="hero bal"><div class="hero-top"><span>Money I have now</span><button class="icon-btn" data-act="privacy" aria-label="Hide or show balances">${I(S.settings.hideBalances?'eyeoff':'eye')}</button></div><div class="hero-amt">${money(c.total)}</div><p class="hero-sub">${first?'Counted from your entries. Set your real amount once to make it exact.':'Set on '+U.fmtDate(S.cash.day)+', updated with every entry since'}</p><button class="btn gold" data-act="cash-set">${I('edit','sm')}${first?'Set my balance':'Correct my balance'}</button><a class="btn ghosty" href="#/statement">${I('file','sm')}Statement</a></section>
  <div class="acct-grid">${ACCTS.map(([k,l,ic])=>`<div class="acct"><span class="li-ic br">${I(ic)}</span><small>${l}</small><b class="${c.acc[k]<0?'neg':''}">${money(c.acc[k])}</b></div>`).join('')}</div>
  ${c.total<0?`<div class="note warn">${I('info')}<div>The balance is below zero because some money you had is not recorded. Tap “${first?'Set my balance':'Correct my balance'}” and type what you really have.</div></div>`:''}
- <section class="card">${cardH('Last 30 days')}${lineChart(cashSeries(30),'Balance over the last 30 days')}</section>
+ <section class="card">${cardH('Balance history')}${balChart(false)}</section>
  <section class="card">${cardH('What changed the balance')}${c.list.length?`<div class="list">${c.list.slice(0,40).map(([t])=>txRow(t)).join('')}</div>`:'<p class="quiet">Every payment you get or give will show here.</p>'}</section>`;
 }
 function openCashSet(){

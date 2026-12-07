@@ -13,8 +13,12 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import org.json.JSONArray
@@ -25,7 +29,10 @@ import org.json.JSONObject
  * the phone's alarm clock wakes this code for each one, also after a restart.
  */
 object Reminders {
-    private const val CHANNEL = "reminders"
+    // A channel can never be changed after it is made, so a new one is needed for vibration.
+    private const val CHANNEL = "reminders_vibrate"
+    private const val OLD_CHANNEL = "reminders"
+    private val BUZZ = longArrayOf(0, 450, 200, 450)
     private const val HOUR = 3600000L
     private const val DAY = 24 * HOUR
 
@@ -138,7 +145,11 @@ object Reminders {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
         channel.description = "Payments due, markup and follow-ups"
+        channel.enableVibration(true)
+        channel.vibrationPattern = BUZZ
+        channel.enableLights(true)
         manager.createNotificationChannel(channel)
+        manager.deleteNotificationChannel(OLD_CHANNEL)
         // A WhatsApp reminder opens the chat with the message already written.
         val open = if (whatsApp.startsWith("https://wa.me/")) {
             Intent(Intent.ACTION_VIEW, Uri.parse(whatsApp)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -163,8 +174,23 @@ object Reminders {
             .build()
         try {
             manager.notify(id.hashCode(), notification)
+            buzz(context, manager)
         } catch (_: Exception) {
         }
+    }
+
+    /** Some phones skip a notification's own vibration, so it is asked for directly too. */
+    @Suppress("DEPRECATION")
+    private fun buzz(context: Context, manager: NotificationManager) {
+        if (!manager.areNotificationsEnabled()) return
+        val channel = manager.getNotificationChannel(CHANNEL) ?: return
+        if (channel.importance < NotificationManager.IMPORTANCE_DEFAULT || !channel.shouldVibrate()) return
+        if (manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+        val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+        val use = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        vibrator.vibrate(VibrationEffect.createWaveform(BUZZ, -1), use)
     }
 
     @Suppress("DEPRECATION")

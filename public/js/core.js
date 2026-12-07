@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.3.0';
+const APP_VERSION='2.4.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -54,6 +54,7 @@ const ICONS={
  users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
  list:'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
  receipt:'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3',
+ minus:'M5 12h14',
  chart:'M3 3v18h18M7 15l4-4 3 3 6-6',
  bell:'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
  sliders:'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
@@ -342,7 +343,7 @@ const Sheet={stack:[],
   if(!this.stack.length)document.body.classList.remove('noscroll');
   if(s.opts.onClose)s.opts.onClose();
  },
- closeAll(){while(this.stack.length)this.close();},
+ closeAll(){RV.close();while(this.stack.length)this.close();},
  top(){const s=this.stack[this.stack.length-1];return s?s.el:null;},
  body(el){return (el||this.top()).querySelector('.sheet-body');},
  title(el,t){(el||this.top()).querySelector('.sheet-head h3').textContent=t;}
@@ -367,7 +368,22 @@ function download(name,content,mime){
 function csvCell(v){if(v==null)return '';if(typeof v==='number')return String(v);let s=String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
 const csvAmt=p=>(p<0?'-':'')+(Math.floor(Math.abs(p)/100))+'.'+U.pad(Math.abs(p)%100);
 function toCSV(head,rows){return '\ufeff'+[head,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');}
-function printHTML(title,inner){document.title=title;setTimeout(()=>{document.title='Mehar Finance';},4000);$('#print-root').innerHTML=`<div class="pr"><h1>${esc(title)}</h1><div class="pr-sub">Mehar Finance · ${esc(S.settings.userName||'Personal Money Manager')} · Printed ${esc(U.fmtDT(new Date().toISOString()))}</div>${inner}<div class="pr-foot">Generated from records entered by the user. Balances are calculated from recorded transactions and verified adjustments; they may differ from a lender's own statement.</div></div>`;setTimeout(()=>window.print(),50);}
+/* Every report opens on screen first; printing and saving start from there */
+const RV={el:null,z:1,save:null,
+ open(title,pages,save){this.close();const el=document.createElement('div');el.id='rv';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label',title);
+  el.innerHTML=`<header class="rv-bar"><button class="icon-btn" data-act="rv-close" aria-label="Close">${I('chevL')}</button><b>${esc(title)}</b><button class="icon-btn" data-act="rv-zoom" data-v="out" aria-label="Smaller">${I('minus')}</button><button class="icon-btn" data-act="rv-zoom" data-v="in" aria-label="Bigger">${I('plus')}</button></header><div class="rv-body"><div class="rv-in">${pages}</div></div><footer class="rv-foot">${save?`<button class="btn secondary" data-act="rv-print">${I('print','sm')}Print</button><button class="btn primary" data-act="rv-save">${I('download','sm')}Save PDF</button>`:`<button class="btn primary" data-act="rv-print">${I('print','sm')}Print or save PDF</button>`}</footer>`;
+  document.body.appendChild(el);$('#print-root').innerHTML=pages;this.el=el;this.title=title;this.save=save||null;document.body.classList.add('noscroll');
+  const b=el.querySelector('.rv-body');this.fit=Math.min(1.25,(b.clientWidth-24)/640);this.zoom(this.fit);
+  let d0=0,z0=1;const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  b.addEventListener('touchstart',e=>{if(e.touches.length===2){d0=dist(e);z0=this.z;}},{passive:true});
+  b.addEventListener('touchmove',e=>{if(e.touches.length===2&&d0){e.preventDefault();const r=b.getBoundingClientRect();this.zoom(z0*dist(e)/d0,(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,(e.touches[0].clientY+e.touches[1].clientY)/2-r.top);}},{passive:false});
+  b.addEventListener('touchend',()=>{d0=0;});
+  let last=0,mv=0;b.addEventListener('pointerdown',e=>{mv=e.clientY;});b.addEventListener('pointerup',e=>{if(Math.abs(e.clientY-mv)>8)return;const n=Date.now(),r=b.getBoundingClientRect();if(n-last<300){this.zoom(this.z>this.fit*1.2?this.fit:this.fit*2.2,e.clientX-r.left,e.clientY-r.top);last=0;}else last=n;});
+ },
+ zoom(z,x,y){const b=this.el.querySelector('.rv-body'),n=Math.max(this.fit,Math.min(this.fit*4,z)),k=n/this.z;if(x==null){x=b.clientWidth/2;y=0;}const sx=(b.scrollLeft+x)*k-x,sy=(b.scrollTop+y)*k-y;this.z=n;this.el.querySelector('.rv-in').style.zoom=n;b.scrollLeft=sx;b.scrollTop=sy;},
+ print(){document.title=this.title;setTimeout(()=>{document.title='Mehar Finance';},4000);setTimeout(()=>window.print(),50);},
+ close(){if(!this.el)return false;this.el.remove();this.el=null;this.save=null;this.z=1;$('#print-root').innerHTML='';if(!Sheet.stack.length)document.body.classList.remove('noscroll');return true;}};
+function printHTML(title,inner){RV.open(title,`<div class="pr"><div class="pr-top"><svg viewBox="-27 -27 54 54"><path d="${Array.from({length:16},(_,i)=>{const a=-Math.PI/2+i*Math.PI/8,r=i%2?19:25;return (i?'L':'M')+(r*Math.cos(a)).toFixed(1)+' '+(r*Math.sin(a)).toFixed(1);}).join('')}Z" fill="#F4B53F"/><circle r="14" fill="#16215F"/><text y="6" text-anchor="middle" font-size="17" font-weight="700" fill="#F4B53F">M</text></svg><div><b>Mehar Finance</b><span>${esc(S.settings.userName||'')}</span></div><div class="r"><span>Prepared on</span><b>${esc(U.fmtDT(new Date().toISOString()))}</b></div></div><h1>${esc(title)}</h1>${inner}<div class="pr-foot">Made from your own entries in Mehar Finance. Balances may differ from a lender's own statement.</div></div>`);}
 function opts(list,sel){return list.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(sel)?'selected':''}>${esc(l)}</option>`).join('');}
 function statusBadge(l){const x=info(l);if(l.status==='settled')return '<span class="badge pos">Settled</span>';if(x.b.totalOwed<0)return '<span class="badge info">Overpaid</span>';if(x.b.totalOwed===0)return '<span class="badge pos">Cleared</span>';if(x.overdue>0)return `<span class="badge neg">Late ${S.settings.hideBalances?'':compact(x.overdue)}</span>`;if(x.next)return `<span class="badge ${x.next.status==='due-soon'?'warn':''}">Due ${U.fmtShort(x.next.date)}</span>`;return '<span class="badge">No schedule</span>';}
 const ROW_STATUS={paid:['pos','Paid'],overdue:['neg','Overdue'],'due-soon':['warn','Due soon'],upcoming:['','Upcoming'],settled:['pos','Settled'],cleared:['info','No balance']};
