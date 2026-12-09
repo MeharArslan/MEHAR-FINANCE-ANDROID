@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.4.0';
+const APP_VERSION='2.5.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -123,7 +123,7 @@ const LEGACY_KEY='meharFinance.v1',SCHEMA=1;
 let STORAGE_KEY=null;
 let LOAD_ERROR=null;
 function defaultSettings(){return{setupDone:true,userName:'',theme:'system',hideBalances:false,lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0,trackExpenses:true,reminderDays:7,backupDays:30,reviewDays:30,lastBackup:null,notify:true,notifyTime:'09:00',secure:false,lastNotified:'',sidebarCollapsed:false,recent:{},voiceLang:'en-PK'};}
-function defaultState(){return{schemaVersion:SCHEMA,people:[],loans:[],transactions:[],reminders:[],reminderState:{},cash:{},categories:{expense:DEFAULT_EXP.map(([id,name])=>({id,name})),income:DEFAULT_INC.map(([id,name])=>({id,name}))},audit:[],settings:defaultSettings()};}
+function defaultState(){return{schemaVersion:SCHEMA,people:[],loans:[],transactions:[],reminders:[],reminderState:{},cash:{},collect:{},categories:{expense:DEFAULT_EXP.map(([id,name])=>({id,name})),income:DEFAULT_INC.map(([id,name])=>({id,name}))},audit:[],settings:defaultSettings()};}
 /* Removes sample records that older versions could insert. A sample loan on which
    the user recorded a genuine entry is kept in full, so nothing real is lost. */
 function stripDemo(st){
@@ -140,7 +140,7 @@ function migrate(d){
  ['people','loans','transactions','reminders','audit'].forEach(k=>{if(Array.isArray(d[k]))out[k]=d[k];});
  if(d.reminderState&&typeof d.reminderState==='object'&&!Array.isArray(d.reminderState))out.reminderState=d.reminderState;
  if(d.categories&&Array.isArray(d.categories.expense)&&Array.isArray(d.categories.income))out.categories=d.categories;
- if(d.cash&&typeof d.cash==='object'&&!Array.isArray(d.cash))out.cash=d.cash;
+ if(d.cash&&typeof d.cash==='object'&&!Array.isArray(d.cash))out.cash=d.cash;if(d.collect&&typeof d.collect==='object'&&!Array.isArray(d.collect))out.collect=d.collect;
  out.settings=Object.assign(defaultSettings(),d.settings||{});out.settings.setupDone=true;if(!d.settings||d.settings.notifyTime===undefined)out.settings.notify=true;
  if(!out.settings.recent||typeof out.settings.recent!=='object')out.settings.recent={};
  out.loans.forEach(l=>{if(!Array.isArray(l.providerChecks))l.providerChecks=[];if(!Array.isArray(l.attachments))l.attachments=[];if(!Array.isArray(l.customSchedule))l.customSchedule=[];});

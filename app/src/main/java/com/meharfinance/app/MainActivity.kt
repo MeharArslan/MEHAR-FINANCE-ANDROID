@@ -308,7 +308,7 @@ class MainActivity : Activity() {
             val url = request.url
             if (url.scheme == "https" && url.host == HOST) return false
             val action = if (url.scheme == "tel") Intent.ACTION_DIAL else Intent.ACTION_VIEW
-            if (url.scheme == "https" || url.scheme == "tel" || url.scheme == "mailto" || url.scheme == "whatsapp") {
+            if (url.scheme == "https" || url.scheme == "tel" || url.scheme == "mailto" || url.scheme == "whatsapp" || url.scheme == "sms") {
                 try {
                     startActivity(Intent(action, url))
                 } catch (_: Exception) {
@@ -445,6 +445,12 @@ class MainActivity : Activity() {
             !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "none"
             Reminders.canSms(applicationContext) -> "on"
             else -> "ask"
+        }
+
+        @JavascriptInterface
+        fun sendSmsNow(phone: String, text: String, who: String) {
+            if (!Reminders.canSms(applicationContext) || phone.isBlank() || text.isBlank()) return
+            Reminders.sendNow(applicationContext, phone, text.take(1000), who.take(60))
         }
 
         @JavascriptInterface

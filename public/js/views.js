@@ -2,12 +2,12 @@
 /* Navigation shell and every screen */
 const NAV=[
  ['overview','Overview','home',''],['loans','Loans','wallet',''],['people','People','users',''],['transactions','History','list',''],
- ['balance','My balance','coins','Money'],['statement','Statement','file','Money'],['income','Income','down','Money'],['expenses','Expenses','cart','Money'],['categories','Categories','tag','Money'],['reports','Reports','chart','Money'],['reminders','Reminders','bell','Money'],
+ ['balance','My balance','coins','Money'],['collect','Collection','users','Money'],['statement','Statement','file','Money'],['income','Income','down','Money'],['expenses','Expenses','cart','Money'],['categories','Categories','tag','Money'],['reports','Reports','chart','Money'],['reminders','Reminders','bell','Money'],
  ['sync','Cloud sync','cloud','Account'],['log','Activity log','history','Account'],['backup','Backup','database','Account'],['profile','Profile','user','Account'],['security','Security','shield','Account'],['settings','Settings','gear','Account']
 ];
-const MORE_DESC={statement:'Like a bank, with PDF',balance:'How much money you have',log:'Everything you have done',income:'Salary and other money in',expenses:'Household spending by month',categories:'Organise income and spending',reports:'Summaries, CSV and PDF',reminders:'Due payments and follow-ups',sync:'Keep devices up to date',backup:'Export or restore records',profile:'Name, email and password',security:'PIN lock and privacy',settings:'Theme, alerts and data'};
+const MORE_DESC={collect:'Monthly payments, SMS and WhatsApp',statement:'Like a bank, with PDF',balance:'How much money you have',log:'Everything you have done',income:'Salary and other money in',expenses:'Household spending by month',categories:'Organise income and spending',reports:'Summaries, CSV and PDF',reminders:'Due payments and follow-ups',sync:'Keep devices up to date',backup:'Export or restore records',profile:'Name, email and password',security:'PIN lock and privacy',settings:'Theme, alerts and data'};
 const NAV_PARENT={loan:'loans',person:'people'};
-const ROUTES={overview:vOverview,loans:vLoans,loan:vLoan,people:vPeople,person:vPerson,transactions:vTransactions,expenses:()=>vMoney('expense'),income:()=>vMoney('income'),categories:vCategories,reports:vReports,reminders:vReminders,settings:vSettings,backup:vBackup,profile:vProfile,security:vSecurity,sync:vSync,balance:vBalance,log:vLog,statement:vStatement,more:vMore};
+const ROUTES={collect:vCollect,overview:vOverview,loans:vLoans,loan:vLoan,people:vPeople,person:vPerson,transactions:vTransactions,expenses:()=>vMoney('expense'),income:()=>vMoney('income'),categories:vCategories,reports:vReports,reminders:vReminders,settings:vSettings,backup:vBackup,profile:vProfile,security:vSecurity,sync:vSync,balance:vBalance,log:vLog,statement:vStatement,more:vMore};
 let LAST_ROUTE='',NAV_DEPTH=0;
 function route(){const h=(location.hash||'').replace(/^#\/?/,'');const[view,id]=h.split('/');let d=null;try{d=id?decodeURIComponent(id):null;}catch(e){}return{view:ROUTES[view]?view:'overview',id:d};}
 function go(h){if(location.hash==='#/'+h)render();else location.hash='#/'+h;}
@@ -33,7 +33,7 @@ function updateChrome(view){
  const sc=$('#sb-count');if(sc){sc.textContent=c;sc.classList.toggle('hide',!c);}
  document.body.classList.toggle('sb-collapsed',!!S.settings.sidebarCollapsed);
  const nm=S.settings.userName||Session.email||'';$('#sb-user').innerHTML=`${Photo.data?`<span class="av sm pic"><img src="${esc(Photo.data)}" alt=""></span>`:`<span class="av sm">${esc(U.initials(nm))}</span>`}<span class="sb-label"><b>${esc(S.settings.userName||'My account')}</b><small>${esc(Session.email)}</small></span>`;
- $('#fab').classList.toggle('hide',['settings','profile','security','backup','sync','categories','reports','reminders','more','log','balance','statement','loan','person','income','expenses'].includes(view)||Sync.firstLoad);
+ $('#fab').classList.toggle('hide',['settings','profile','security','backup','sync','categories','reports','reminders','more','log','balance','statement','collect','loan','person','income','expenses'].includes(view)||Sync.firstLoad);
  paintSync();
 }
 function applyTheme(){const t=S.settings.theme;const dark=t==='dark'||(t==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('mf.theme',t);}catch(e){}const m=$('meta[name="theme-color"]');if(m)m.content=dark?'#0B1022':'#F2F4FA';try{if(window.AndroidBridge&&AndroidBridge.setDark)AndroidBridge.setDark(dark);}catch(e){}}

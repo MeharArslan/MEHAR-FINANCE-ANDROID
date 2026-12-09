@@ -193,6 +193,15 @@ object Reminders {
         vibrator.vibrate(VibrationEffect.createWaveform(BUZZ, -1), use)
     }
 
+    /** A message the user asked to send right now. */
+    fun sendNow(context: Context, phone: String, text: String, who: String) {
+        val item = JSONObject()
+        item.put("id", "msg@" + System.currentTimeMillis())
+        item.put("who", who)
+        item.put("href", "#/collect")
+        sendSms(context, item, phone, text)
+    }
+
     @Suppress("DEPRECATION")
     private fun sendSms(context: Context, item: JSONObject, phone: String, text: String) {
         val who = item.optString("who").ifEmpty { phone }
@@ -236,7 +245,7 @@ object Reminders {
         entry.put("at", System.currentTimeMillis())
         sent.put(entry)
         prefs(context).edit().putString("sent", sent.toString()).apply()
-        if (ok) notify(context, id, "Reminder SMS sent to $who", "Your friendly reminder has been sent.", href)
+        if (ok) notify(context, id, "SMS sent to $who", "Your message has been delivered to the network.", href)
         else notify(context, id, "SMS to $who was not sent", "Check your balance and that a default SIM is chosen for SMS.", href)
     }
 
