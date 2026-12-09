@@ -142,7 +142,7 @@ const Contacts={_r:null,
   if(window.AndroidBridge&&AndroidBridge.pickContact)return new Promise(r=>{this._r=r;AndroidBridge.pickContact();});
   const l=await navigator.contacts.select(['name','tel'],{multiple:false});const c=l&&l[0];return c?{name:(c.name||[])[0]||'',phone:(c.tel||[])[0]||''}:null;},
  async into(btn){let c=null;try{c=await this.pick();}catch(e){toast('Could not open contacts','error');return;}if(!c)return;const f=btn.closest('form');if(!f||!f.isConnected)return;
-  const n=f.querySelector(btn.dataset.name),p=f.querySelector(btn.dataset.phone);if(n&&c.name)n.value=c.name.trim().slice(0,60);if(p&&c.phone)p.value=this.clean(c.phone);if(!c.phone)toast('This contact has no phone number','error');}
+  const n=f.querySelector(btn.dataset.name),p=f.querySelector(btn.dataset.phone);if(n&&c.name)n.value=c.name.trim().slice(0,60);if(p&&c.phone)p.value=phone11(c.phone);if(!c.phone)toast('This contact has no phone number','error');}
 };
 window.MFContact=j=>{const r=Contacts._r;Contacts._r=null;if(r)r(j||null);};
 const contactBtn=(n,p)=>Contacts.ok()?`<button type="button" class="icon-btn c-btn" data-act="contact" data-name="${n}" data-phone="${p}" aria-label="Choose from phone contacts">${I('phone')}</button>`:'';

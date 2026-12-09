@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.5.1';
+const APP_VERSION='2.6.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -325,6 +325,9 @@ function reminderItems(){
 const activeReminders=()=>reminderItems().filter(i=>!i.snoozed&&!i.dismissed&&i.kind!=='later');
 
 /* ============================ 7. UI HELPERS ============================ */
+/* Pakistani mobile numbers: digits only, 11 at most (+92 300... becomes 0300...) */
+function phone11(v){let n=String(v||'').replace(/[^\d+]/g,'');if(n.startsWith('+92'))n='0'+n.slice(3);else if(n.startsWith('0092'))n='0'+n.slice(4);else if(/^92\d{10}$/.test(n))n='0'+n.slice(2);return n.replace(/\D/g,'').slice(0,11);}
+document.addEventListener('input',e=>{const t=e.target;if(t.type!=='tel')return;const r=t.value.replace(/[^\d+]/g,''),d=r.replace(/\D/g,'');let v;if(/^(\+|00)$|^\+?9$|^009$|^\+?0{0,2}$/.test(r))v=r;else if(/^(\+|00)?92/.test(r))v='0'+d.replace(/^(00)?92/,'').slice(0,10);else v=d.slice(0,11);if(v!==t.value)t.value=v;});
 function toast(msg,type='info'){const el=document.createElement('div');el.className='toast '+type;el.innerHTML=(type==='success'?I('check'):type==='error'?I('alert'):I('info'))+`<span>${esc(msg)}</span>`;$('#toasts').appendChild(el);setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),320);},type==='error'?4800:2800);}
 const Sheet={stack:[],
  open(title,body,opts={}){

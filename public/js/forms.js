@@ -154,7 +154,8 @@ function txSave(){
  if(!ok){TX.saving=false;if(btn)btn.disabled=false;return;}
  LAST_FP={fp,t:Date.now()};
  Sheet.close(TX.el);render();
- toast(`Saved — ${TXT[type].t.replace(/^I /,'')} ${S.settings.hideBalances?'':fmtMoney(amount)}`,'success');
+ const sl=P.txns.find(x=>x.loanId&&cashFlow(x,getLoan(x.loanId)));if(sl)openSlip(sl.id,true);
+ else toast(`Saved — ${TXT[type].t.replace(/^I /,'')} ${S.settings.hideBalances?'':fmtMoney(amount)}`,'success');
 }
 /* ---- Voice entry: parses speech into the form; user must review before saving ---- */
 function startVoice(){
@@ -312,7 +313,7 @@ function addAttachments(files){
 /* ============================ 12. OTHER FORMS ============================ */
 function openPersonForm(id){
  const p=id?getPerson(id):null;
- const el=Sheet.open(p?'Edit person':'Add person',`<div id="pf-err"></div><form id="pf" novalidate><div class="field"><span>Phone (optional)</span><span class="pw"><input name="phone" inputmode="tel" maxlength="20" value="${esc(p?p.phone:'')}" placeholder="03XX XXXXXXX" aria-label="Phone">${contactBtn('[name=name]','[name=phone]')}</span>${Contacts.ok()?'<small>Tap the phone icon to choose from your contacts</small>':''}</div><label class="field"><span>Name</span><input name="name" maxlength="60" value="${esc(p?p.name:'')}"></label><label class="field"><span>Notes (optional)</span><textarea name="notes" maxlength="500">${esc(p?p.notes:'')}</textarea></label></form><div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Cancel</button><button class="btn primary" data-act="pf-save" data-id="${p?esc(p.id):''}">${p?'Save':'Add person'}</button></div>`);
+ const el=Sheet.open(p?'Edit person':'Add person',`<div id="pf-err"></div><form id="pf" novalidate><div class="field"><span>Phone (optional)</span><span class="pw"><input name="phone" type="tel" inputmode="tel" maxlength="14" value="${esc(p?phone11(p.phone):'')}" placeholder="03XX XXXXXXX" aria-label="Phone">${contactBtn('[name=name]','[name=phone]')}</span>${Contacts.ok()?'<small>Tap the phone icon to choose from your contacts</small>':''}</div><label class="field"><span>Name</span><input name="name" maxlength="60" value="${esc(p?p.name:'')}"></label><label class="field"><span>Notes (optional)</span><textarea name="notes" maxlength="500">${esc(p?p.notes:'')}</textarea></label></form><div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Cancel</button><button class="btn primary" data-act="pf-save" data-id="${p?esc(p.id):''}">${p?'Save':'Add person'}</button></div>`);
  return el;
 }
 function savePerson(id,el){
@@ -332,7 +333,7 @@ function openTxDetail(id){
   ${(t.receipts||[]).length?`<div class="field"><span>Payment proof</span><div class="thumbs big">${proofThumbs(t.receipts)}</div></div>`:!t.voided&&cf?`<button class="btn secondary block" style="margin-bottom:14px" data-act="tx-edit" data-id="${esc(t.id)}" data-proof="1">${I('camera')}Add payment proof</button>`:''}
   ${edits?`<div class="note">${I('clock')}<div><b>Correction history</b><ul style="margin:4px 0 0 16px">${edits}</ul></div></div>`:''}
   ${t.type==='principal'&&!t.voided?`<div class="hint" style="margin-bottom:10px">The original principal is edited from the loan’s Edit form.</div>`:''}
-  <div class="sheet-actions">${t.voided?`<button class="btn secondary" data-act="tx-restore" data-id="${esc(t.id)}">${I('refresh','sm')}Restore entry</button>`:`<button class="btn danger-ghost" data-act="tx-delete" data-id="${esc(t.id)}">${I('trash','sm')}Delete</button>${t.type==='principal'?`<button class="btn secondary" data-act="loan-edit" data-id="${esc(t.loanId)}">${I('edit','sm')}Edit loan</button>`:`<button class="btn primary" data-act="tx-edit" data-id="${esc(t.id)}">${I('edit','sm')}Edit</button>`}`}</div>`);
+  ${!t.voided&&cf?`<button class="btn secondary block" style="margin-bottom:12px" data-act="slip" data-id="${esc(t.id)}">${I('receipt','sm')}${cf>0?'Payment receipt':'Payment voucher'}</button>`:''}<div class="sheet-actions">${t.voided?`<button class="btn secondary" data-act="tx-restore" data-id="${esc(t.id)}">${I('refresh','sm')}Restore entry</button>`:`<button class="btn danger-ghost" data-act="tx-delete" data-id="${esc(t.id)}">${I('trash','sm')}Delete</button>${t.type==='principal'?`<button class="btn secondary" data-act="loan-edit" data-id="${esc(t.loanId)}">${I('edit','sm')}Edit loan</button>`:`<button class="btn primary" data-act="tx-edit" data-id="${esc(t.id)}">${I('edit','sm')}Edit</button>`}`}</div>`);
  fillThumbs(el);return el;
 }
 function openTxEdit(id){
@@ -341,7 +342,7 @@ function openTxEdit(id){
  EDIT_PROOF={list:(t.receipts||[]).slice()};const pr=t.type==='principal';
  const teEl=Sheet.open(pr?'Payment proof':'Edit entry',`<div id="te-err"></div><form id="te" novalidate>${pr?`<div class="hide">`:''}${adj?`<div class="note">${I('info')}<div>Adjustment amounts can’t be edited — delete it and record a new verified adjustment instead.</div></div>`:amountField('amount','Amount',U.amtStr(t.amountPaisa))}
   <div class="row2"><label class="field"><span>Date</span><input type="date" name="date" value="${esc(t.date)}" max="${U.today()}"></label>${t.type==='interest'||t.type==='fee'||adj?'<div></div>':`<label class="field"><span>${t.type==='expense'?'Paid from':t.type==='income'?'Received in':'Method'}</span><select name="method">${opts(METHODS.map(m=>[m,m]),t.method)}</select></label>`}</div>
-  ${t.type==='expense'||t.type==='income'?`<label class="field"><span>Category</span><select name="category">${list.map(c=>`<option value="${esc(c.id)}" ${c.id===t.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>${t.label?`<label class="field"><span>What was it for?</span><input name="label" value="${esc(t.label)}" maxlength="60"></label>`:''}`:''}
+  ${(t.type==='expense'||t.type==='income')&&!t.collect?`<label class="field"><span>Category</span><select name="category">${list.map(c=>`<option value="${esc(c.id)}" ${c.id===t.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>${t.label?`<label class="field"><span>What was it for?</span><input name="label" value="${esc(t.label)}" maxlength="60"></label>`:''}`:''}
   <label class="field"><span>Reference</span><input name="ref" value="${esc(t.reference||'')}" maxlength="40"></label><label class="field"><span>Note</span><input name="note" value="${esc(t.note||'')}" maxlength="200"></label>
   <label class="field"><span>Reason for correction (optional)</span><input name="reason" maxlength="200" placeholder="e.g. typed wrong amount"></label>${pr?'</div>':''}${cashFlow(t,l)?proofField(EDIT_PROOF.list,'edit'):''}</form>
   <div class="sheet-actions"><button class="btn secondary" data-act="sheet-close">Cancel</button><button class="btn primary" data-act="te-save" data-id="${esc(t.id)}">${pr?'Save':'Save correction'}</button></div>`);fillThumbs(teEl);
@@ -356,7 +357,7 @@ async function saveTxEdit(id,el){
  const now=new Date().toISOString();
  if(amt===t.amountPaisa&&d.date===t.date&&(d.method===undefined||d.method===t.method)&&(!d.category||d.category===t.category)&&(d.ref||'').trim()===(t.reference||'')&&(d.note||'').trim()===(t.note||'')&&(d.label===undefined||d.label.trim()===t.label)){/* only the pictures changed */if(commit(s=>{const T=s.transactions.find(x=>x.id===id);if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;T.updatedAt=now;audit('update','transaction',id,'Payment proof updated for '+txLabel(T,l));})){Sheet.closeAll();toast('Saved','success');render();}return;}
  const ok=commit(s=>{const T=s.transactions.find(x=>x.id===id);(T.edits=T.edits||[]).push({at:now,before:{amountPaisa:T.amountPaisa,date:T.date,note:T.note,method:T.method,category:T.category},reason:(d.reason||'').trim()});
-  const before=fmtMoney(T.amountPaisa)+' '+T.date;T.amountPaisa=amt;T.date=d.date;if(d.method!==undefined)T.method=d.method;if(d.category)T.category=d.category;if(T.label){const lb=(d.label||'').trim();if(OTHER_CAT.includes(T.category)&&lb)T.label=lb;else delete T.label;}T.reference=(d.ref||'').trim();T.note=(d.note||'').trim();T.updatedAt=now;if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;
+  const before=fmtMoney(T.amountPaisa)+' '+T.date;T.amountPaisa=amt;T.date=d.date;if(d.method!==undefined)T.method=d.method;if(d.category)T.category=d.category;if(T.label&&!T.collect){const lb=(d.label||'').trim();if(OTHER_CAT.includes(T.category)&&lb)T.label=lb;else delete T.label;}T.reference=(d.ref||'').trim();T.note=(d.note||'').trim();T.updatedAt=now;if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;
   audit('update','transaction',id,`Corrected ${txLabel(T,l)}: ${before} → ${fmtMoney(amt)} ${d.date}`+(d.reason?' — '+d.reason:''));});
  if(!ok)return;Sheet.closeAll();toast('Entry corrected — balances recalculated','success');render();
 }

@@ -3,6 +3,7 @@ package com.meharfinance.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.content.res.Configuration
@@ -340,10 +341,21 @@ class MainActivity : Activity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val wantsImage = fileChooserParams?.acceptTypes?.any { it.startsWith("image") } == true
-            if (wantsImage) intent.type = "image/*"
-            if (wantsImage) intent.removeExtra(Intent.EXTRA_MIME_TYPES)
+            val many = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+            // Pictures come from the gallery (photo picker), not the file manager.
+            var pick: Intent = intent
+            if (wantsImage) {
+                pick = if (Build.VERSION.SDK_INT >= 33) {
+                    Intent(MediaStore.ACTION_PICK_IMAGES).apply { if (many) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 10) }
+                } else {
+                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
+                    }
+                }
+            }
             cameraUri = null
-            var launch: Intent = intent
+            var launch: Intent = pick
             if (wantsImage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val values = ContentValues().apply {
@@ -355,12 +367,12 @@ class MainActivity : Activity() {
                         val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
                         camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
                         camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        launch = Intent.createChooser(intent, "Add payment proof")
+                        launch = Intent.createChooser(pick, "Add payment proof")
                         launch.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
                     }
                 } catch (_: Exception) {
                     cameraUri = null
-                    launch = intent
+                    launch = pick
                 }
             }
             return try {
@@ -535,6 +547,49 @@ class MainActivity : Activity() {
                 }
             } catch (_: Exception) {
                 runOnUiThread { Toast.makeText(this@MainActivity, "Could not prepare the file", Toast.LENGTH_LONG).show() }
+            }
+        }
+
+        /** Shares a file the app made (a payment slip) with WhatsApp or any app the user picks. */
+        @JavascriptInterface
+        fun shareFile(name: String, mime: String, base64: String, text: String, app: String) {
+            try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                val dir = File(cacheDir, "share")
+                dir.mkdirs()
+                dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3_600_000L) it.delete() }
+                val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "slip.png" }
+                File(dir, safe).writeBytes(bytes)
+                val uri = Uri.parse("content://" + packageName + ".share/" + safe)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = mime.ifBlank { "image/png" }
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+                    clipData = ClipData.newRawUri(safe, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runOnUiThread {
+                    var done = false
+                    if (app == "whatsapp") {
+                        for (p in arrayOf("com.whatsapp", "com.whatsapp.w4b")) {
+                            if (done) break
+                            try {
+                                startActivity(Intent(send).setPackage(p))
+                                done = true
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+                    if (!done) {
+                        try {
+                            startActivity(Intent.createChooser(send, "Send slip").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        } catch (_: Exception) {
+                            Toast.makeText(this@MainActivity, "No app can share this", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this@MainActivity, "Could not prepare the slip", Toast.LENGTH_LONG).show() }
             }
         }
 
