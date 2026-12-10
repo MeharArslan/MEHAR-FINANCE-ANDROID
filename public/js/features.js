@@ -17,7 +17,6 @@ function cashNow(){
   if(t.type==='transfer'){if(set&&(!(t.createdAt>c.at)||t.date<c.day))continue;if(t.from in r.acc&&t.to in r.acc){r.acc[t.from]-=t.amountPaisa;r.acc[t.to]+=t.amountPaisa;}continue;}
   const f=cashFlow(t,l);if(!f)continue;
   if(set){if(!(t.createdAt>c.at)||t.date<c.day)continue;}
-  else if(l&&l.direction==='lent'&&(t.type==='principal'||t.type==='advance'))continue;
   const a=f*cashAmt(t,l);r.acc[acctOf(t.method)]+=a;r.list.push([t,a]);}
  ACCTS.forEach(([k])=>{r.total+=r.acc[k];});r.list.sort((a,b)=>sortTx(a[0],b[0]));CASH_MEMO={v:VER,day:U.today(),r};return r;
 }
