@@ -532,12 +532,12 @@ class MainActivity : Activity() {
             try {
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
                 val fileName = name.substringAfterLast('/').replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120).ifBlank { "mehar-finance-file" }
-                val type = mime.ifBlank { "application/octet-stream" }
+                val fileType = mime.ifBlank { "application/octet-stream" }
                 if (Build.VERSION.SDK_INT >= 29) {
                     // Straight into Downloads/Mehar Finance; the notification opens it.
                     val values = ContentValues().apply {
                         put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                        put(MediaStore.Downloads.MIME_TYPE, type)
+                        put(MediaStore.Downloads.MIME_TYPE, fileType)
                         put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Mehar Finance")
                         put(MediaStore.Downloads.IS_PENDING, 1)
                     }
@@ -549,7 +549,7 @@ class MainActivity : Activity() {
                         contentResolver.update(uri, values, null, null)
                         runOnUiThread {
                             Toast.makeText(this@MainActivity, "Saved in Downloads / Mehar Finance", Toast.LENGTH_SHORT).show()
-                            Reminders.fileSaved(applicationContext, uri, fileName, type)
+                            Reminders.fileSaved(applicationContext, uri, fileName, fileType)
                         }
                         return
                     }
