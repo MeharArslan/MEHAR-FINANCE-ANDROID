@@ -193,6 +193,31 @@ object Reminders {
         vibrator.vibrate(VibrationEffect.createWaveform(BUZZ, -1), use)
     }
 
+    private const val FILES = "saved_files"
+
+    /** "File saved" in the notification panel; tapping it opens the file. */
+    fun fileSaved(context: Context, uri: Uri, name: String, mime: String) {
+        try {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(FILES) == null) {
+                manager.createNotificationChannel(NotificationChannel(FILES, "Saved files", NotificationManager.IMPORTANCE_DEFAULT))
+            }
+            val open = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            val tap = PendingIntent.getActivity(context, uri.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val notification = Notification.Builder(context, FILES)
+                .setSmallIcon(R.drawable.ic_mono)
+                .setContentTitle("File saved")
+                .setContentText("$name. Tap to open.")
+                .setContentIntent(tap)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(uri.hashCode(), notification)
+        } catch (_: Exception) {
+        }
+    }
+
     /** A message the user asked to send right now. */
     fun sendNow(context: Context, phone: String, text: String, who: String) {
         val item = JSONObject()

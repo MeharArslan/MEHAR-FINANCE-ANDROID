@@ -13,6 +13,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
@@ -530,6 +531,29 @@ class MainActivity : Activity() {
         fun saveBase64File(name: String, mime: String, base64: String) {
             try {
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
+                val fileName = name.substringAfterLast('/').replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120).ifBlank { "mehar-finance-file" }
+                val type = mime.ifBlank { "application/octet-stream" }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    // Straight into Downloads/Mehar Finance; the notification opens it.
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, type)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Mehar Finance")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, "Saved in Downloads / Mehar Finance", Toast.LENGTH_SHORT).show()
+                            Reminders.fileSaved(applicationContext, uri, fileName, type)
+                        }
+                        return
+                    }
+                }
                 runOnUiThread {
                     pendingSaveBytes = bytes
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -670,6 +694,7 @@ class MainActivity : Activity() {
                 try {
                     contentResolver.openOutputStream(target, "w")?.use { it.write(bytes) }
                     Toast.makeText(this, "File saved", Toast.LENGTH_SHORT).show()
+                    Reminders.fileSaved(applicationContext, target, target.lastPathSegment ?: "File", contentResolver.getType(target) ?: "*/*")
                 } catch (_: Exception) {
                     Toast.makeText(this, "Could not save the file. Try another folder.", Toast.LENGTH_LONG).show()
                 }
