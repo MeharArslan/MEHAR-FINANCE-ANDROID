@@ -43,7 +43,7 @@ function slipPNG(svg){return new Promise((ok,no)=>{const im=new Image();im.onloa
 function b64Blob(b,mime){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Blob([u],{type:mime});}
 async function slipSend(D,svg,how){
  let b;try{b=await slipPNG(svg);}catch(e){toast('Could not make the picture','error');return;}
- const name=`${D.inn?'receipt':'voucher'}-${D.no}.png`,text=`${D.inn?'Payment receipt':'Payment voucher'} ${D.no}: ${fmtMoney(D.amt)}${D.party?(D.inn?' from ':' to ')+D.party:''}`,A=window.AndroidBridge;
+ const name=`${D.label?'statement':D.inn?'receipt':'voucher'}-${D.no}.png`,text=`${D.label||(D.inn?'Payment receipt':'Payment voucher')} ${D.no}: ${fmtMoney(D.amt)}${D.party?(D.inn?' from ':' to ')+D.party:''}`,A=window.AndroidBridge;
  Lock.hold=Date.now()+300000;
  if(how==='save'){if(A&&A.saveBase64File)A.saveBase64File(name,'image/png',b);else{download(name,b64Blob(b,'image/png'),'image/png');toast('Picture saved','success');}return;}
  if(A&&A.shareFile){A.shareFile(name,'image/png',b,text,how==='wa'?'whatsapp':'');return;}

@@ -15,9 +15,9 @@ function openTx(pre){
 }
 function txRender(){if(!TX)return;const body=Sheet.body(TX.el);Sheet.title(TX.el,TX.step===1?'Add transaction':TX.step===2?TXT[TX.type].t:'Review & save');
  body.innerHTML=`<div class="steps"><i class="on"></i><i class="${TX.step>=2?'on':''}"></i><i class="${TX.step>=3?'on':''}"></i></div>`+(TX.step===1?txStep1():TX.step===2?txStep2():txStep3());body.scrollTop=0;fillThumbs(body);}
-function txStep1(){const show=Object.keys(TXT).filter(k=>S.settings.trackExpenses||!['expense','income','withdraw'].includes(k));const SR=!window.AndroidBridge&&(window.SpeechRecognition||window.webkitSpeechRecognition);
+function txStep1(){const show=Object.keys(TXT).filter(k=>S.settings.trackExpenses||!['expense','income','withdraw'].includes(k));const SR=(window.AndroidBridge&&AndroidBridge.startVoice)||(!window.AndroidBridge&&(window.SpeechRecognition||window.webkitSpeechRecognition));
  return `<div class="tiles">${show.map(k=>`<button class="tile" data-act="tx-type" data-type="${k}"><span class="ti ${TXT[k].tone}">${I(TXT[k].ic)}</span><span><b>${TXT[k].t}</b><br><small>${TXT[k].d}</small></span></button>`).join('')}</div>
- ${SR?`<button class="voice-btn" data-act="tx-voice" id="voice-btn">${I('mic')}<span>Speak it — e.g. “Repaid 5000 for car loan”</span></button>`:''}
+ <div class="tx-more">${SR?`<button class="voice-btn" data-act="tx-voice" id="voice-btn">${I('mic')}<span>Speak it, e.g. “500 rupay petrol”</span></button>`:''}<button class="voice-btn" data-act="sms-entry">${I('msg')}<span>From a bank SMS: paste it and the app fills the entry</span></button></div>
  ${TX.voiceErr?`<div class="note warn" style="margin-top:12px">${I('alert')}<div>${esc(TX.voiceErr)}</div></div>`:''}`;}
 function loanOption(l,sel){const b=info(l).b;return `<option value="${esc(l.id)}" ${sel===l.id?'selected':''}>${esc(l.title.includes(counterparty(l))?l.title:l.title+', '+counterparty(l))} (${S.settings.hideBalances?'••••':fmtMoney(b.totalOwed)})</option>`;}
 function amountField(name,label,val,big){return `<label class="field"><span>${label}</span><div class="amount-input ${big?'big':''}"><b>Rs</b><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(groupAmount(val))}" ${big?'autofocus':''} aria-label="${esc(label)}"></div></label>`;}
@@ -154,11 +154,12 @@ function txSave(){
  if(!ok){TX.saving=false;if(btn)btn.disabled=false;return;}
  LAST_FP={fp,t:Date.now()};
  Sheet.close(TX.el);render();
- const sl=P.txns.find(x=>x.loanId&&cashFlow(x,getLoan(x.loanId)));if(sl)openSlip(sl.id,true);
+ budgetAfter(P.txns);const sl=P.txns.find(x=>x.loanId&&cashFlow(x,getLoan(x.loanId)));if(sl)openSlip(sl.id,true);
  else toast(`Saved — ${TXT[type].t.replace(/^I /,'')} ${S.settings.hideBalances?'':fmtMoney(amount)}`,'success');
 }
 /* ---- Voice entry: parses speech into the form; user must review before saving ---- */
 function startVoice(){
+ if(window.AndroidBridge&&AndroidBridge.startVoice){startVoiceNative();return;}
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Voice entry is not supported in this browser','error');return;}
  const btn=$('#voice-btn');let rec;try{rec=new SR();}catch(e){toast('Voice entry unavailable','error');return;}
  TX.rec=rec;rec.lang=S.settings.voiceLang||'en-PK';rec.interimResults=false;rec.maxAlternatives=1;
@@ -169,18 +170,19 @@ function startVoice(){
  try{rec.start();}catch(e){toast('Could not start microphone','error');}
 }
 function parseVoice(text){
- const s=' '+String(text).toLowerCase().replace(/(\d),(\d)/g,'$1$2').replace(/rupees?|rs\.?/g,' ')+' ';const has=(...w)=>w.some(x=>s.includes(x));let type=null;
+ const s=' '+String(text).toLowerCase().replace(/(\d),(\d)/g,'$1$2').replace(/rupees?|rupa[iy]e?|rupey|rs\.?/g,' ')+' ';const has=(...w)=>w.some(x=>s.includes(x));let type=null;
  if(has(' fee',' interest',' markup',' sood',' service charge'))type='fee';
  else if(has('received','got back','paid me','returned to me','wapas mil','mil gaye',' mile '))type='receive';
  else if(has('repaid','paid back','returned','lota','wapas kiye','wapas diye','installment','qist'))type='repay';
  else if(has(' lent',' lend','gave ','udhaar diya',' diye ',' diya '))type='lend';
  else if(has('borrow','took loan','loan from','udhaar liya',' liye ',' liya ',' took '))type='borrow';
  else if(has('salary','income','earned','tankhwah'))type='income';
- else if(has('spent','expense',' bill','grocer','kharch','paid for','bought','petrol','fuel','medicine'))type='expense';
+ else if(has('spent','expense',' bill','grocer','kharch','paid for','bought','petrol','fuel','medicine','dawai','rashan','khana','food','bijli','gas','doodh','milk','kiraya','rent','fare','shopping'))type='expense';
+ else if(/\d/.test(s))type='expense';
  let amount=null;const m=s.match(/(\d+(?:\.\d+)?)\s*(lakh|lac|thousand|hazar|hazaar|k\b)?/);
  if(m){let n=parseFloat(m[1]);const u=m[2]||'';if(/lakh|lac/.test(u))n*=100000;else if(u)n*=1000;amount=String(Math.round(n*100)/100);}
  let person=null;for(const p of people()){const first=p.name.toLowerCase().split(/\s+/)[0];if(first.length>1&&new RegExp('\\b'+U.escRe(first)+'\\b').test(s)){person=p;break;}}
- let category=null;if(type==='expense'){const map=[['grocer','groceries'],['bill','bills'],['electric','utilities'],['gas','utilities'],['water','utilities'],['petrol','transport'],['fuel','transport'],['fare','transport'],['medic','medical'],['doctor','medical'],['shop','shopping'],['baby','family'],['milk','family']];const hit=map.find(([k])=>s.includes(k));category=hit?hit[1]:null;}
+ let category=null;if(type==='expense'){const map=[['grocer','groceries'],['bill','bills'],['electric','utilities'],['gas','utilities'],['water','utilities'],['petrol','transport'],['fuel','transport'],['fare','transport'],['medic','medical'],['doctor','medical'],['shop','shopping'],['baby','family'],['milk','family'],['doodh','family'],['rashan','groceries'],['dawai','medical'],['bijli','utilities'],['khana','food'],['food','food'],['kiraya','rent'],['rent','rent']];const hit=map.find(([k])=>s.includes(k));category=hit?hit[1]:null;}
  if(type==='income'&&has('salary','tankhwah'))category='salary';
  return{type,amount,person,category,text};
 }

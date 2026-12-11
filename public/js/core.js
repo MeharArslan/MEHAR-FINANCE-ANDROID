@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.6.2';
+const APP_VERSION='2.7.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -319,6 +319,8 @@ function reminderItems(){
   const last=S.settings.lastBackup?S.settings.lastBackup.slice(0,10):null;const age=last?U.daysBetween(last,today):9999;
   if(age>=+S.settings.backupDays)items.push({key:'backup:'+today.slice(0,7)+':'+Math.floor((new Date().getDate()-1)/7),kind:'backup',date:today,days:0,title:'Back up your data',text:last?`Last backup ${U.fmtDate(last)}`:'No backup exported yet'});
  }
+ if(typeof budgetAlerts==='function')budgetAlerts().forEach(b=>items.push({key:`budget:${b.k}:${today.slice(0,7)}:${b.sp>=b.lim?1:0}`,kind:'budget',date:today,days:0,title:b.sp>=b.lim?`${b.name}: budget used up`:`${b.name}: ${Math.round(b.sp/b.lim*100)}% of budget used`,text:`${fmtMoney(b.sp)} of ${fmtMoney(b.lim)} this month`}));
+ if(+today.slice(8)<=5&&S.transactions.length){const pm=U.addMonths(today.slice(0,7)+'-01',-1).slice(0,7);items.push({key:'month:'+pm,kind:'month',date:today,days:0,mk:pm,title:`${U.fmtMonth(pm+'-01')} summary is ready`,text:'Money in, money out and where it went'});}
  items.forEach(it=>{const st=S.reminderState[it.key]||{};it.snoozed=!!(st.snoozeUntil&&st.snoozeUntil>today);it.dismissed=!!st.dismissed;});
  return items.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
 }

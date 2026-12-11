@@ -35,7 +35,7 @@ function vCollect(){
  `<div class="seg"><button class="${COL.tab==='month'?'on':''}" data-act="col-tab" data-v="month">Payments</button><button class="${COL.tab==='rec'?'on':''}" data-act="col-tab" data-v="rec">Records</button></div>`;
  if(COL.tab==='rec')return top+colRecords();
  return top+`<section class="card col-sum"><div class="col-mo"><button class="icon-btn" data-act="col-mo" data-v="-1" aria-label="Previous month">${I('chevL')}</button><b>${U.fmtMonth(mk+'-01')}</b><button class="icon-btn" data-act="col-mo" data-v="1" aria-label="Next month" ${mk>=cur?'disabled':''}>${I('chevR')}</button></div>
- <div class="col-k"><div><span>Received</span><b class="pos">${money(got)}</b></div><div><span>Still to come</span><b>${money(Math.max(0,due-got))}</b></div></div><div class="meter"><i style="width:${due?Math.min(100,got/due*100).toFixed(1):0}%"></i></div><p class="hint">${n} of ${list.length} paid. Tick a name when the money comes.</p></section>
+ <div class="col-k"><div><span>Received</span><b class="pos">${money(got)}</b></div><div><span>Still to come</span><b>${money(Math.max(0,due-got))}</b></div></div><div class="meter"><i style="width:${due?Math.min(100,got/due*100).toFixed(1):0}%"></i></div><p class="hint">${n} of ${list.length} paid. Tick a name when the money comes.</p>${n<list.length&&mk===cur?`<button class="btn secondary block" data-act="col-bulk" style="margin-top:12px">${I('msg','sm')}Message everyone not paid (${list.length-n})</button>`:''}</section>${colCarry()}
  ${list.length?(()=>{const st={},cnt={none:0,sent:0,ok:0};list.forEach(p=>{st[p.id]=colState(p,mk,paid);cnt[st[p.id]]++;});const show=list.filter(p=>COL.f==='all'||st[p.id]===COL.f);
  return `<label class="search col-q">${I('search')}<input type="search" id="col-q" placeholder="Search name or phone number" value="${esc(COL.q||'')}" autocomplete="off" aria-label="Search people"></label><div class="col-f" role="group" aria-label="Show">${[['all','All',list.length],['none','Not sent',cnt.none],['sent','Message sent',cnt.sent],['ok','Received',cnt.ok]].map(([k,t,n])=>`<button class="${COL.f===k?'on':''} f-${k}" data-act="col-f" data-v="${k}" aria-pressed="${COL.f===k}">${k==='all'?'':'<i></i>'}${t}<b>${n}</b></button>`).join('')}</div>
  <section class="card col-t"><div class="col-r col-hd"><span>Name</span><span>Amount</span><span>Status</span></div>${show.map(p=>{const pl=paid[p.id],a=pl?colSum(pl):p.amount,s=st[p.id],v=U.amtStr(a),sub=s==='ok'?`Received ${colStamp(pl[0])}, ${esc(acctName(acctOf(pl[0].method)))}`:s==='sent'?`${p.sent.via==='wa'?'WhatsApp':'SMS'} sent ${colWhen(p.sent.at)}`:p.phone?'Message not sent':'No phone number';
@@ -98,12 +98,7 @@ function openColPay(id){
   else if(via==='sms')colSms(ph,msg,p.name,next);
   else next();}));
 }
-function colSms(ph,msg,who,next){
- const b=window.AndroidBridge;if(b&&b.sendSmsNow){const st=Alerts.sms();
-  if(st==='on'){b.sendSmsNow(ph,msg,who);toast('Sending SMS to '+who,'success');next();return;}
-  if(st==='ask'){Alerts._sms=ok=>{if(ok){b.sendSmsNow(ph,msg,who);toast('Sending SMS to '+who,'success');}else openExt('sms:'+ph+'?body='+encodeURIComponent(msg));next();};b.askSms();return;}}
- openExt('sms:'+ph+'?body='+encodeURIComponent(msg));next();
-}
+function colSms(ph,msg,who,next){openExt('sms:'+ph+'?body='+encodeURIComponent(msg));next();}
 function colConfirm(el,p,amt,via){
  let acct=(S.collect.$acct)||'bank';const mk=colMonth();
  const body=el.querySelector('.sheet-body');el.querySelector('h3').textContent='Did the money come?';

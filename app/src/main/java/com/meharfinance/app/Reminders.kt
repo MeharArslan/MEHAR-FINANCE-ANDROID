@@ -19,8 +19,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.telephony.SmsManager
-import android.telephony.SubscriptionManager
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -101,7 +99,8 @@ object Reminders {
             val phone = item.optString("phone")
             val text = item.optString("sms")
             val fresh = late < 3 * HOUR && now - lastOpen < 35 * DAY
-            if (phone.isNotEmpty() && text.isNotEmpty() && fresh && canSms(context)) sendSms(context, item, phone, text)
+            // The SMS is never sent by the app: the alert opens the messages app with it written.
+            if (phone.isNotEmpty() && text.isNotEmpty() && fresh) notify(context, item.optString("id"), item.optString("title"), "Tap to open your messages. The SMS is ready, just press send.", item.optString("href"), "", phone, text)
             else notify(context, item.optString("id"), item.optString("title"), item.optString("text"), item.optString("href"), item.optString("wa"))
         }
         schedule(context)
@@ -138,10 +137,8 @@ object Reminders {
     fun canNotify(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    fun canSms(context: Context): Boolean =
-        context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
-    fun notify(context: Context, id: String, title: String, text: String, href: String, whatsApp: String = "") {
+    fun notify(context: Context, id: String, title: String, text: String, href: String, whatsApp: String = "", smsTo: String = "", smsBody: String = "") {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
         channel.description = "Payments due, markup and follow-ups"
@@ -151,7 +148,11 @@ object Reminders {
         manager.createNotificationChannel(channel)
         manager.deleteNotificationChannel(OLD_CHANNEL)
         // A WhatsApp reminder opens the chat with the message already written.
-        val open = if (whatsApp.startsWith("https://wa.me/")) {
+        val open = if (smsTo.isNotEmpty()) {
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(smsTo)))
+                .putExtra("sms_body", smsBody)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else if (whatsApp.startsWith("https://wa.me/")) {
             Intent(Intent.ACTION_VIEW, Uri.parse(whatsApp)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         } else {
             Intent(context, MainActivity::class.java)
@@ -215,49 +216,6 @@ object Reminders {
                 .build()
             manager.notify(uri.hashCode(), notification)
         } catch (_: Exception) {
-        }
-    }
-
-    /** A message the user asked to send right now. */
-    fun sendNow(context: Context, phone: String, text: String, who: String) {
-        val item = JSONObject()
-        item.put("id", "msg@" + System.currentTimeMillis())
-        item.put("who", who)
-        item.put("href", "#/collect")
-        sendSms(context, item, phone, text)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun sendSms(context: Context, item: JSONObject, phone: String, text: String) {
-        val who = item.optString("who").ifEmpty { phone }
-        try {
-            val sub = SubscriptionManager.getDefaultSmsSubscriptionId()
-            val known = sub != SubscriptionManager.INVALID_SUBSCRIPTION_ID
-            val manager: SmsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val base = context.getSystemService(SmsManager::class.java)
-                if (known) base.createForSubscriptionId(sub) else base
-            } else {
-                if (known) SmsManager.getSmsManagerForSubscriptionId(sub) else SmsManager.getDefault()
-            }
-            val parts = manager.divideMessage(text)
-            val results = ArrayList<PendingIntent>()
-            for (i in 0 until parts.size) {
-                val done = Intent(context, ReminderReceiver::class.java)
-                    .setAction("com.meharfinance.app.SMS")
-                    .putExtra("part", i)
-                    .putExtra("who", who)
-                    .putExtra("href", item.optString("href"))
-                    .putExtra("id", item.optString("id"))
-                results.add(
-                    PendingIntent.getBroadcast(
-                        context, (item.optString("id") + i).hashCode(), done,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                )
-            }
-            manager.sendMultipartTextMessage(phone, null, parts, results, null)
-        } catch (_: Exception) {
-            smsResult(context, item.optString("id"), who, item.optString("href"), false)
         }
     }
 

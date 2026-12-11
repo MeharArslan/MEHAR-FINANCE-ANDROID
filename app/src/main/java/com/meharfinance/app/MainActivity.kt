@@ -23,6 +23,7 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import android.util.Base64
 import android.view.View
 import android.view.WindowInsets
@@ -71,6 +72,7 @@ class MainActivity : Activity() {
         private const val REQUEST_CONTACT = 4103
         private const val REQUEST_NOTIFY = 4201
         private const val REQUEST_SMS = 4202
+        private const val REQUEST_VOICE = 4104
         private const val GOOGLE_URL = "https://mehar-finance-app.firebaseapp.com/google?state="
         private const val HOST = "mehar-finance-app.web.app"
         private const val APP_URL = "https://mehar-finance-app.web.app/"
@@ -200,7 +202,19 @@ class MainActivity : Activity() {
     }
 
     /** A tapped notification says which screen to open. */
+    private var shared = ""
+
+    private fun readShared(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_SEND) return
+        val text = incoming.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        if (text.isBlank()) return
+        shared = text.take(2000)
+        incoming.action = Intent.ACTION_MAIN
+        js("window.MFRoute&&window.MFRoute()")
+    }
+
     private fun readRoute(incoming: Intent?) {
+        readShared(incoming)
         val target = incoming?.getStringExtra("route") ?: return
         if (!target.startsWith("#/")) return
         route = target
@@ -453,22 +467,41 @@ class MainActivity : Activity() {
             }
         }
 
+        /** SMS always opens in the messages app for the user to send; the app has no SMS permission. */
         @JavascriptInterface
-        fun smsState(): String = when {
-            !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "none"
-            Reminders.canSms(applicationContext) -> "on"
-            else -> "ask"
+        fun smsState(): String = if (packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) "tap" else "none"
+
+        /** Text of an SMS the user shared to the app, once. */
+        @JavascriptInterface
+        fun takeShared(): String {
+            val text = shared
+            shared = ""
+            return text
         }
 
+        /** Speech to text with the phone's own voice typing. */
         @JavascriptInterface
-        fun sendSmsNow(phone: String, text: String, who: String) {
-            if (!Reminders.canSms(applicationContext) || phone.isBlank() || text.isBlank()) return
-            Reminders.sendNow(applicationContext, phone, text.take(1000), who.take(60))
+        fun startVoice(lang: String) {
+            runOnUiThread {
+                try {
+                    val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.ifBlank { "en-PK" })
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Say it, e.g. 500 rupay petrol")
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    }
+                    startActivityForResult(ask, REQUEST_VOICE)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Voice typing is not available on this phone", Toast.LENGTH_LONG).show()
+                    js("window.MFVoice&&window.MFVoice(null)")
+                }
+            }
         }
 
+        /** Balance and today's reminders for the home screen widget. */
         @JavascriptInterface
-        fun askSms() {
-            runOnUiThread { askPermission(Manifest.permission.SEND_SMS, REQUEST_SMS, appSettings()) }
+        fun setWidget(json: String) {
+            BalanceWidget.save(applicationContext, json)
         }
 
         @JavascriptInterface
@@ -680,6 +713,11 @@ class MainActivity : Activity() {
                 }
             } else null
             callback?.onReceiveValue(uris)
+            return
+        }
+        if (requestCode == REQUEST_VOICE) {
+            val heard = if (resultCode == RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null
+            js("window.MFVoice&&window.MFVoice(" + (if (heard.isNullOrBlank()) "null" else JSONObject.quote(heard)) + ")")
             return
         }
         if (requestCode == REQUEST_CONTACT) {
