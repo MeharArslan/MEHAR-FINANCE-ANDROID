@@ -120,7 +120,7 @@ const BIND={
  'set-hide':t=>{commit(s=>{s.settings.hideBalances=t.checked;});render();},
  'set-exp':t=>{commit(s=>{s.settings.trackExpenses=t.checked;});render();},
  'set-autolock':t=>{commit(s=>{s.settings.autoLockMin=+t.value;});},
- 'set-autobk':t=>{commit(s=>{s.settings.autoBackup=t.checked;});render();if(t.checked)AutoBk.run();},'set-backupdays':t=>{commit(s=>{s.settings.backupDays=+t.value;});render();},
+ 'set-smsread':t=>{commit(s=>{s.settings.smsRead=t.checked;});try{AndroidBridge.setSmsRead(t.checked);}catch(e){}Lock.hold=Date.now()+120000;render();},'set-smsauto':t=>{commit(s=>{s.settings.smsAuto=t.checked;});render();},'set-autobk':t=>{commit(s=>{s.settings.autoBackup=t.checked;});render();if(t.checked)AutoBk.run();},'set-backupdays':t=>{commit(s=>{s.settings.backupDays=+t.value;});render();},
  'set-remdays':t=>{commit(s=>{s.settings.reminderDays=+t.value;});render();},
  'set-reviewdays':t=>{commit(s=>{s.settings.reviewDays=+t.value;});render();},
  'set-notify':async t=>{if(t.checked&&!window.AndroidBridge&&'Notification' in window){let p=Notification.permission;if(p!=='granted'){try{p=await Notification.requestPermission();}catch(e){}}if(p!=='granted'){t.checked=false;toast('Notification permission was not granted','error');return;}}commit(s=>{s.settings.notify=t.checked;});toast(t.checked?'Notifications are on':'Notifications are off');}

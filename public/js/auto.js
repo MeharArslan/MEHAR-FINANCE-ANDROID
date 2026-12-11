@@ -97,10 +97,10 @@ const Alerts={_t:null,_last:'',
  /* On opening: note what the phone sent while the app was closed */
  collect(){if(!this.phone())return;let a=[];try{a=JSON.parse(AndroidBridge.takeSent()||'[]');}catch(e){}if(a.length)commit(s=>{a.forEach(x=>audit('sms','app','',x.ok?`SMS reminder sent to ${x.who}`:`SMS reminder to ${x.who} was not sent`,{ts:new Date(x.at).toISOString()}));});
   if(S.settings.notify&&this.state()==='ask'&&!localStorage.getItem('mf.askedNotify')){localStorage.setItem('mf.askedNotify','1');setTimeout(()=>AndroidBridge.askNotify(),1800);}
-  try{const r=AndroidBridge.takeRoute();if(r==='#/add')setTimeout(()=>openTx({}),250);else if(/^#\/[\w/%-]+$/.test(r))location.hash=r;}catch(e){}try{const t=AndroidBridge.takeShared&&AndroidBridge.takeShared();if(t)setTimeout(()=>openSmsEntry(t),300);}catch(e){}setTimeout(()=>AutoBk.run(),4000);}
+  try{const r=AndroidBridge.takeRoute();if(r==='#/add')setTimeout(()=>openTx({}),250);else if(/^#\/[\w/%-]+$/.test(r))location.hash=r;}catch(e){}try{const t=AndroidBridge.takeShared&&AndroidBridge.takeShared();if(t)setTimeout(()=>openSmsEntry(t),300);}catch(e){}setTimeout(()=>AutoBk.run(),4000);setTimeout(()=>BankSms.pull(),900);}
 };
 window.MFRoute=()=>{if(Session.uid&&!Lock.locked)Alerts.collect();};
-window.MFPerm=(what,ok)=>{const f=Alerts['_'+what];Alerts['_'+what]=null;if(f)f(ok);if(what==='notify'){Alerts.push();softRender();}};
+window.MFPerm=(what,ok)=>{const f=Alerts['_'+what];Alerts['_'+what]=null;if(f)f(ok);if(what==='notify'){Alerts.push();softRender();}if(what==='sms')softRender();};
 /* runs after every change, sync and day change */
 let AUTO_T=null;function autoKick(){clearTimeout(AUTO_T);AUTO_T=setTimeout(()=>{if(Markup.run())softRender();Alerts.push();},120);}
 

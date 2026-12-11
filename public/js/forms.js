@@ -17,7 +17,7 @@ function txRender(){if(!TX)return;const body=Sheet.body(TX.el);Sheet.title(TX.el
  body.innerHTML=`<div class="steps"><i class="on"></i><i class="${TX.step>=2?'on':''}"></i><i class="${TX.step>=3?'on':''}"></i></div>`+(TX.step===1?txStep1():TX.step===2?txStep2():txStep3());body.scrollTop=0;fillThumbs(body);}
 function txStep1(){const show=Object.keys(TXT).filter(k=>S.settings.trackExpenses||!['expense','income','withdraw'].includes(k));const SR=(window.AndroidBridge&&AndroidBridge.startVoice)||(!window.AndroidBridge&&(window.SpeechRecognition||window.webkitSpeechRecognition));
  return `<div class="tiles">${show.map(k=>`<button class="tile" data-act="tx-type" data-type="${k}"><span class="ti ${TXT[k].tone}">${I(TXT[k].ic)}</span><span><b>${TXT[k].t}</b><br><small>${TXT[k].d}</small></span></button>`).join('')}</div>
- <div class="tx-more">${SR?`<button class="voice-btn" data-act="tx-voice" id="voice-btn">${I('mic')}<span>Speak it, e.g. “500 rupay petrol”</span></button>`:''}<button class="voice-btn" data-act="sms-entry">${I('msg')}<span>From a bank SMS: paste it and the app fills the entry</span></button></div>
+ <div class="tx-more">${SR?`<button class="vb" data-act="tx-voice" id="voice-btn"><span class="vb-i">${I('mic')}</span><span><b>Add by voice</b><small>Say the amount and what it was for. Example: 500 petrol, note bike</small></span></button>`:''}<button class="vb" data-act="sms-entry"><span class="vb-i">${I('msg')}</span><span><b>Add from bank SMS</b><small>Paste a bank or wallet message to fill the entry</small></span></button></div>
  ${TX.voiceErr?`<div class="note warn" style="margin-top:12px">${I('alert')}<div>${esc(TX.voiceErr)}</div></div>`:''}`;}
 function loanOption(l,sel){const b=info(l).b;return `<option value="${esc(l.id)}" ${sel===l.id?'selected':''}>${esc(l.title.includes(counterparty(l))?l.title:l.title+', '+counterparty(l))} (${S.settings.hideBalances?'••••':fmtMoney(b.totalOwed)})</option>`;}
 function amountField(name,label,val,big){return `<label class="field"><span>${label}</span><div class="amount-input ${big?'big':''}"><b>Rs</b><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(groupAmount(val))}" ${big?'autofocus':''} aria-label="${esc(label)}"></div></label>`;}
@@ -163,15 +163,16 @@ function startVoice(){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Voice entry is not supported in this browser','error');return;}
  const btn=$('#voice-btn');let rec;try{rec=new SR();}catch(e){toast('Voice entry unavailable','error');return;}
  TX.rec=rec;rec.lang=S.settings.voiceLang||'en-PK';rec.interimResults=false;rec.maxAlternatives=1;
- if(btn){btn.classList.add('listening');btn.querySelector('span').textContent='Listening… speak now';}
+ if(btn){btn.classList.add('listening');btn.querySelector('b').textContent='Listening…';}
  rec.onresult=e=>{const text=e.results[0][0].transcript;applyVoice(text);};
  rec.onerror=e=>{if(TX){TX.voiceErr='Voice input failed ('+e.error+'). You can type instead.';txRender();}};
- rec.onend=()=>{if(btn&&btn.isConnected){btn.classList.remove('listening');btn.querySelector('span').textContent='Speak it — e.g. “Repaid 5000 for car loan”';}};
+ rec.onend=()=>{if(btn&&btn.isConnected){btn.classList.remove('listening');btn.querySelector('b').textContent='Add by voice';}};
  try{rec.start();}catch(e){toast('Could not start microphone','error');}
 }
 function parseVoice(text){
  const s=' '+String(text).toLowerCase().replace(/(\d),(\d)/g,'$1$2').replace(/rupees?|rupa[iy]e?|rupey|rs\.?/g,' ')+' ';const has=(...w)=>w.some(x=>s.includes(x));let type=null;
- if(has(' fee',' interest',' markup',' sood',' service charge'))type='fee';
+ const expHit=has('spent','expense',' bill','grocer','kharch','paid for','bought','petrol','fuel','medicine','dawai','rashan','khana','food','bijli',' gas','doodh','milk','kiraya','rent','fare','shopping','dinner','lunch','breakfast'),loanHit=has('udhaar','loan','borrow',' lent',' lend','gave ','took ');
+ if(expHit&&!loanHit)type='expense';else if(has(' fee',' interest',' markup',' sood',' service charge'))type='fee';
  else if(has('received','got back','paid me','returned to me','wapas mil','mil gaye',' mile '))type='receive';
  else if(has('repaid','paid back','returned','lota','wapas kiye','wapas diye','installment','qist'))type='repay';
  else if(has(' lent',' lend','gave ','udhaar diya',' diye ',' diya '))type='lend';
@@ -184,12 +185,15 @@ function parseVoice(text){
  let person=null;for(const p of people()){const first=p.name.toLowerCase().split(/\s+/)[0];if(first.length>1&&new RegExp('\\b'+U.escRe(first)+'\\b').test(s)){person=p;break;}}
  let category=null;if(type==='expense'){const map=[['grocer','groceries'],['bill','bills'],['electric','utilities'],['gas','utilities'],['water','utilities'],['petrol','transport'],['fuel','transport'],['fare','transport'],['medic','medical'],['doctor','medical'],['shop','shopping'],['baby','family'],['milk','family'],['doodh','family'],['rashan','groceries'],['dawai','medical'],['bijli','utilities'],['khana','food'],['food','food'],['kiraya','rent'],['rent','rent']];const hit=map.find(([k])=>s.includes(k));category=hit?hit[1]:null;}
  if(type==='income'&&has('salary','tankhwah'))category='salary';
- return{type,amount,person,category,text};
+ let note='';const nm=String(text).match(/\b(?:note|notes|likho|likh do)\b\s*[:,-]?\s*(.+)$/i);
+ if(nm&&nm[1].trim().length>1)note=nm[1].trim();else{note=String(text).replace(/\d[\d,.]*\s*(lakh|lac|thousand|hazar|hazaar|k\b)?/gi,' ').replace(/\b(rupees?|rupa[iy]e?|rupey|rs\.?|pkr|spent|kharch|kharcha|kiye|kiya|mila|mile|received|paid)\b/gi,' ').replace(/\s+/g,' ').trim();}
+ note=note.replace(/^(note|notes)\s*/i,'').slice(0,120);if(note)note=note[0].toUpperCase()+note.slice(1);
+ return{type,amount,person,category,text,note};
 }
 function applyVoice(text){
  if(!TX)return;const v=parseVoice(text);TX.voice=text;TX.voiceErr=null;
  if(!v.type){TX.voiceErr=`Heard: “${text}”. Could not tell the transaction type — tap one of the options above.`;if(v.amount)TX.amount=v.amount;txRender();return;}
- TX.type=v.type;if(v.amount)TX.amount=v.amount;if(v.category)TX.category=v.category;
+ TX.type=v.type;if(v.amount)TX.amount=v.amount;if(v.category)TX.category=v.category;if(v.note)TX.note=v.note;
  if(v.person){TX.personId=v.person.id;if(v.type==='lend'||v.type==='borrow'){TX.mode='new';}else{const dir=v.type==='receive'?'lent':'borrowed';const l=loans().find(l=>l.personId===v.person.id&&l.direction===dir&&isOpen(l));TX.loanId=l?l.id:null;}}
  TX.step=2;txRender();
 }

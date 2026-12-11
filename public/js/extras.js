@@ -22,7 +22,7 @@ function openSmsEntry(text){
  const ex=S.categories.expense,inc=S.categories.income;let P=parseBankSms(text)||{amount:0,dir:null,acct:'bank',party:'',ref:'',date:U.today(),text:''};let dir=P.dir||'out',acct=P.acct;
  const catOpts=()=>(dir==='in'?inc:ex).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
  const el=Sheet.open('Entry from bank SMS',`<p class="lead">Paste the SMS from your bank or wallet. The app reads the amount and fills the entry. Nothing is saved until you tap Save.</p><div id="se-err"></div>
- <label class="field"><span>SMS</span><textarea id="se-t" rows="4" maxlength="2000" placeholder="e.g. Rs.50,000.00 received in your HBL A/C from ALI HAMZA...">${esc(P.text)}</textarea></label>
+ <label class="field"><span>SMS</span><textarea id="se-t" rows="4" maxlength="2000" placeholder="Example: PKR 25,000.00 has been credited to your account on 11-Dec-2026. Ref No: 123456789">${esc(P.text)}</textarea></label>
  <div class="seg se-dir"><button type="button" data-d="in">${I('down','sm')}Money came in</button><button type="button" data-d="out">${I('up','sm')}Money went out</button></div>
  <form id="sef" novalidate>${amountField('amount','Amount',P.amount?U.amtStr(P.amount):'',true)}
  <div class="field"><span>Account</span><div class="chips wrap">${ACCTS.map(([k,l])=>`<button type="button" class="chip" data-ac="${k}">${l}</button>`).join('')}</div></div>
@@ -127,8 +127,8 @@ const Widget={_t:null,_last:'',push(){if(!(window.AndroidBridge&&AndroidBridge.s
  if(j!==this._last){this._last=j;AndroidBridge.setWidget(j);}}catch(e){}},400);}};
 
 /* ---------------- 10. Voice on the phone ---------------- */
-function startVoiceNative(){const btn=$('#voice-btn');if(btn){btn.classList.add('listening');btn.querySelector('span').textContent='Listening… speak now';}
- window.MFVoice=t=>{const b=$('#voice-btn');if(b&&b.isConnected){b.classList.remove('listening');b.querySelector('span').textContent='Speak it, e.g. “500 rupay petrol”';}if(t&&TX)applyVoice(t);};
+function startVoiceNative(){const btn=$('#voice-btn');if(btn){btn.classList.add('listening');btn.querySelector('b').textContent='Listening…';}
+ window.MFVoice=t=>{const b=$('#voice-btn');if(b&&b.isConnected){b.classList.remove('listening');b.querySelector('b').textContent='Add by voice';}if(t&&TX)applyVoice(t);};
  Lock.hold=Date.now()+120000;AndroidBridge.startVoice(S.settings.voiceLang||'en-PK');}
 
 /* ---------------- 11. Monthly summary ---------------- */
@@ -156,3 +156,18 @@ const AutoBk={busy:false,key:()=>'mf.autobk.'+Session.uid,async run(){
  let last=0;try{last=+localStorage.getItem(this.key())||0;}catch(e){}if(Date.now()-last<7*864e5)return;this.busy=true;
  try{const o=backupObject();o.files=await Files.bundle();const j=JSON.stringify(o),b=btoa(unescape(encodeURIComponent(j)));AndroidBridge.saveBase64File(`mehar-finance-auto-backup-${U.today()}.json`,'application/json',b);
   try{localStorage.setItem(this.key(),String(Date.now()));}catch(e){}commit(s=>{s.settings.lastBackup=new Date().toISOString();audit('backup','app','','Weekly automatic backup saved to the phone');});}catch(e){console.error(e);}this.busy=false;}};
+
+/* ---------------- Bank SMS read automatically (Android) ---------------- */
+const BankSms={on:()=>!!(window.AndroidBridge&&AndroidBridge.smsReadState)&&S.settings.smsRead===true,state(){try{return AndroidBridge.smsReadState();}catch(e){return 'none';}},
+ key:t=>{let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))|0;return 'sms'+(h>>>0).toString(36);},
+ catFor(dir,text){const low=text.toLowerCase(),ex=S.categories.expense,inc=S.categories.income,find=(l,id)=>l.find(c=>c.id===id);
+  if(dir==='in')return (/salary|payroll/.test(low)&&find(inc,'salary')||find(inc,'other_income')||inc[0]).id;
+  const map=[[/fuel|petrol|pso|shell|total parco|attock/,'transport'],[/k-?electric|lesco|iesco|fesco|mepco|sngpl|ssgc|wapda|bill/,'utilities'],[/pharma|hospital|clinic|medical/,'medical'],[/mart|store|grocery|imtiaz|carrefour|metro|al-?fatah/,'groceries'],[/daraz|shopping|outfitters|khaadi/,'shopping']];
+  const hit=map.find(([r])=>r.test(low));return ((hit&&find(ex,hit[1]))||find(ex,'other')||ex[0]).id;},
+ pull(){if(!(window.AndroidBridge&&AndroidBridge.takeBankSms)||!Session.uid||Sync.firstLoad)return;let list=[];try{list=JSON.parse(AndroidBridge.takeBankSms()||'[]');}catch(e){}if(!list.length)return;
+  if(S.settings.smsAuto===false){openSmsEntry(list[list.length-1].body);if(list.length>1)toast(`${list.length-1} more bank SMS are waiting. Add them from the SMS screen.`,'info');return;}
+  const made=[],now=new Date().toISOString();commit(s=>{list.forEach(m=>{const p=parseBankSms(m.body);if(!p||!p.amount||!p.dir)return;const k=this.key(m.body);
+   if(s.transactions.some(t=>!t.voided&&(t.smsKey===k||(p.ref&&t.reference===p.ref))))return;
+   const d=new Date(m.at),date=U.fromDate(d),id=U.uid('tx');s.transactions.push({id,type:p.dir==='in'?'income':'expense',category:this.catFor(p.dir,m.body),amountPaisa:p.amount,date:date<=U.today()?date:U.today(),method:ACCT_OF[p.acct],reference:p.ref,note:p.party?(p.dir==='in'?'From ':'To ')+p.party:(p.bank?p.bank.toUpperCase()+' SMS':'Bank SMS'),source:'sms-auto',smsKey:k,createdAt:now});
+   audit('create','transaction',id,`Added from bank SMS: ${p.dir==='in'?'money in':'money out'} ${fmtMoney(p.amount)}`);made.push({id,type:p.dir==='in'?'income':'expense',category:this.catFor(p.dir,m.body),amountPaisa:p.amount,date});});});
+  if(made.length){render();toast(made.length===1?`${fmtMoney(made[0].amountPaisa)} added from bank SMS. Check it in History.`:`${made.length} entries added from bank SMS. Check them in History.`,'success');budgetAfter(made);}}};

@@ -471,6 +471,26 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun smsState(): String = if (packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) "tap" else "none"
 
+        /** Bank SMS reading: "on", "ask" (needs the SMS permission) or "none". */
+        @JavascriptInterface
+        fun smsReadState(): String = when {
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "none"
+            checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED -> "on"
+            else -> "ask"
+        }
+
+        @JavascriptInterface
+        fun setSmsRead(on: Boolean) {
+            BankSmsReceiver.setOn(applicationContext, on)
+            if (on && checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread { askPermission(Manifest.permission.RECEIVE_SMS, REQUEST_SMS, appSettings()) }
+            }
+        }
+
+        /** Bank SMS that arrived since the app last looked. */
+        @JavascriptInterface
+        fun takeBankSms(): String = BankSmsReceiver.take(applicationContext)
+
         /** Text of an SMS the user shared to the app, once. */
         @JavascriptInterface
         fun takeShared(): String {
