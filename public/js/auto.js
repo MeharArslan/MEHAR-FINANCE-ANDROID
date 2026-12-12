@@ -88,6 +88,8 @@ const Alerts={_t:null,_last:'',
      tot+=a;put('m:'+l.id,at(d,tm),`${who}: ${amt(a)} markup added`,lent?`You will now get ${amt(tot)}.`:`You now have to pay ${amt(tot)}.`,href);});}
   }
   S.reminders.forEach(r=>{if(r.done||r.deleted)return;const st=S.reminderState['custom:'+r.id]||{};const d=st.snoozeUntil&&st.snoozeUntil>r.date?st.snoozeUntil:r.date;put('c:'+r.id,at(d,r.time||tm),r.title,r.note||'Reminder from Mehar Finance','#/reminders');});
+  const dn=S.settings.dailyNudge==null?'21:30':S.settings.dailyNudge;if(dn&&S.settings.trackExpenses!==false)[0,1,2,3].forEach(k=>{const d=U.addDays(today,k);if(k===0&&S.transactions.some(t=>!t.voided&&(t.createdAt||'').slice(0,10)===today&&U.fromDate(new Date(t.createdAt))===today))return;put('dn:'+d,at(d,dn),"Today's money",'Did you add what you spent or received today? Tap to add it.','#/add');});
+  {const me=U.addDays(U.addMonths(today.slice(0,7)+'-01',1),-1);if(S.transactions.length)put('mb:'+me,at(me,'20:00'),'Match your balance with the bank','End of the month: check that the app shows the same as your bank. Tap to check.','#/balcheck');}
   if(S.transactions.length)[1,2].forEach(k=>{const first=U.addMonths(today.slice(0,7)+'-01',k),pm=U.addMonths(first,-1).slice(0,7);put('ms:'+pm,at(first,tm),`${U.fmtMonth(pm+'-01')} summary is ready`,'Money in, money out and where it went. Tap to see it.','#/month/'+pm);});
   out.sort((a,b)=>a.at-b.at);return out.slice(0,200);
  },
@@ -97,7 +99,7 @@ const Alerts={_t:null,_last:'',
  /* On opening: note what the phone sent while the app was closed */
  collect(){if(!this.phone())return;let a=[];try{a=JSON.parse(AndroidBridge.takeSent()||'[]');}catch(e){}if(a.length)commit(s=>{a.forEach(x=>audit('sms','app','',x.ok?`SMS reminder sent to ${x.who}`:`SMS reminder to ${x.who} was not sent`,{ts:new Date(x.at).toISOString()}));});
   if(S.settings.notify&&this.state()==='ask'&&!localStorage.getItem('mf.askedNotify')){localStorage.setItem('mf.askedNotify','1');setTimeout(()=>AndroidBridge.askNotify(),1800);}
-  try{const r=AndroidBridge.takeRoute();if(r==='#/add')setTimeout(()=>openTx({}),250);else if(/^#\/[\w/%-]+$/.test(r))location.hash=r;}catch(e){}try{const t=AndroidBridge.takeShared&&AndroidBridge.takeShared();if(t)setTimeout(()=>openSmsEntry(t),300);}catch(e){}setTimeout(()=>AutoBk.run(),4000);setTimeout(()=>BankSms.pull(),900);}
+  try{const r=AndroidBridge.takeRoute();if(r==='#/add')setTimeout(()=>openTx({}),250);else if(r==='#/search')setTimeout(()=>openSmartSearch(),250);else if(/^#\/[\w/%-]+$/.test(r))location.hash=r;}catch(e){}try{const t=AndroidBridge.takeShared&&AndroidBridge.takeShared();if(t)setTimeout(()=>openSmsEntry(t),300);}catch(e){}setTimeout(()=>AutoBk.run(),4000);setTimeout(()=>BankSms.pull(),900);}
 };
 window.MFRoute=()=>{if(Session.uid&&!Lock.locked)Alerts.collect();};
 window.MFPerm=(what,ok)=>{const f=Alerts['_'+what];Alerts['_'+what]=null;if(f)f(ok);if(what==='notify'){Alerts.push();softRender();}if(what==='sms')softRender();};

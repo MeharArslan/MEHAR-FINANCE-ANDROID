@@ -487,6 +487,13 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Phone name for the record of which device made a change. */
+        @JavascriptInterface
+        fun deviceName(): String {
+            val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+            return if (Build.MODEL.startsWith(maker, true)) Build.MODEL else "$maker ${Build.MODEL}"
+        }
+
         /** Bank SMS that arrived since the app last looked. */
         @JavascriptInterface
         fun takeBankSms(): String = BankSmsReceiver.take(applicationContext)

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_desc">Your balance and reminders for today</string>
+    <string name="sc_add">Add entry</string>
+    <string name="sc_add_long">Add an entry</string>
+    <string name="sc_collect">Collection</string>
+    <string name="sc_collect_long">Monthly collection</string>
+    <string name="sc_search">Search</string>
+    <string name="sc_search_long">Search records</string>
 </resources>

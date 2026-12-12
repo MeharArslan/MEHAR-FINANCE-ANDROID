@@ -107,7 +107,7 @@ function colConfirm(el,p,amt,via){
  body.querySelector('#cc-go').addEventListener('click',()=>{if(colPaid(mk)[p.id]){Sheet.close(el);render();return;}const now=new Date().toISOString(),tid=U.uid('tx'),rc=EDIT_PROOF.list.slice();
   if(commit(s=>{s.transactions.push(Object.assign(rc.length?{receipts:rc}:{},{id:tid,type:'income',category:'collection',label:'Collection',amountPaisa:amt,date:U.today(),method:COL_ACCT[acct],reference:'',note:'From '+p.name+', '+U.fmtMonth(mk+'-01'),collect:p.id,month:mk,personName:p.name,via:via==='got'?(p.sent&&p.sent.via||''):via==='none'?'':via,createdAt:now}));s.collect.$acct=acct;audit('create','collect',p.id,`Collection: ${fmtMoney(amt)} received from ${p.name} for ${U.fmtMonth(mk+'-01')}`);})){Sheet.close(el);render();openSlip(tid,true);}});
 }
-async function colUndo(id){const mk=colMonth(),l=colPaid(mk)[id];if(!l)return;const p=S.collect[id]||{name:l[0].personName};
+async function colUndo(id){const mk=colMonth(),l=colPaid(mk)[id];if(!l)return;if(!await guardBig(colSum(l),'Confirm to undo a payment'))return;const p=S.collect[id]||{name:l[0].personName};
  const r=await confirmBox({title:'Undo this payment?',body:`${esc(fmtMoney(colSum(l)))} from ${esc(p.name)} for ${U.fmtMonth(mk+'-01')} will be taken out of your balance.`,ok:'Undo payment',danger:true});
  if(r&&commit(s=>{const now=new Date().toISOString();s.transactions.forEach(t=>{if(l.some(x=>x.id===t.id)){t.voided=true;t.voidedAt=now;t.voidReason='Collection undone';}});audit('delete','collect',id,`Collection: payment from ${p.name} for ${U.fmtMonth(mk+'-01')} undone`);})){toast('Payment undone','success');render();}}
 /* list events */

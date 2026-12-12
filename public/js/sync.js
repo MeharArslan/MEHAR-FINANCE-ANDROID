@@ -5,7 +5,7 @@
    Edits to different records merge on their own; if the SAME record was changed in two
    places, nothing is overwritten — it is listed as a conflict for the user to decide. */
 const KINDS={p:'people',l:'loans',t:'transactions',r:'reminders',a:'audit'};
-const SYNCED_SETTINGS=['userName','trackExpenses','reminderDays','backupDays','reviewDays','budgets'];
+const SYNCED_SETTINGS=['userName','trackExpenses','reminderDays','backupDays','reviewDays','budgets','goals','bigGuard','dailyNudge'];
 const Sync={
  uid:null,meta:null,st:'idle',err:'',last:0,_t:null,_retry:null,_since:0,_busy:false,_again:false,_unsub:null,_gen:0,firstLoad:false,
  dev:(()=>{try{let d=localStorage.getItem('meharFinance.deviceId');if(!d){d=U.uid('dev');localStorage.setItem('meharFinance.deviceId',d);}return d;}catch(e){return 'dev';}})(),
@@ -14,7 +14,7 @@ const Sync={
  loadMeta(){let m=null;try{m=JSON.parse(localStorage.getItem(this.metaKey())||'null');}catch(e){}
   this.meta=Object.assign({cursor:0,last:0,recs:{},base:{},conflicts:{},gone:{},legacyCloud:false,loaded:false},m||{});this.last=this.meta.last||0;},
  saveMeta(){try{localStorage.setItem(this.metaKey(),JSON.stringify(this.meta));}catch(e){console.warn('sync state not saved',e.name);}},
- singles(st){const s={};SYNCED_SETTINGS.forEach(k=>{s[k]=st.settings[k];});return{'s_settings':s,'s_categories':st.categories,'s_reminderState':st.reminderState,'s_cash':st.cash||{},'s_collect':st.collect||{}};},
+ singles(st){const s={};SYNCED_SETTINGS.forEach(k=>{s[k]=st.settings[k];});return{'s_settings':s,'s_categories':st.categories,'s_reminderState':st.reminderState,'s_cash':st.cash||{},'s_collect':st.collect||{},'s_bc':st.bc||{}};},
  /* key -> JSON for every record in a state */
  flat(st){const m=new Map();for(const k in KINDS)for(const x of st[KINDS[k]])if(x&&x.id)m.set(k+'_'+x.id,x);const s=this.singles(st);for(const k in s)m.set(k,s[k]);return m;},
  hashOf(key,obj){return key[0]==='a'?'1':this.hash(JSON.stringify(obj));},
@@ -99,7 +99,7 @@ const Sync={
   const M=this.meta;const f=this.flat(S);let changed=false;const puts=[];
   for(const c of rows){
    if(c.at>M.cursor)M.cursor=c.at;
-   if(!KINDS[c.kind]&&!['s_settings','s_categories','s_reminderState','s_cash','s_collect'].includes(c.key))continue;
+   if(!KINDS[c.kind]&&!['s_settings','s_categories','s_reminderState','s_cash','s_collect','s_bc'].includes(c.key))continue;
    const rec=M.recs[c.key];if(rec&&rec[0]>=c.rev&&!(clash&&c.rev===0))continue;
    if(M.conflicts[c.key]&&M.conflicts[c.key].rev>=c.rev)continue;
    const obj=this.parse(c);if(obj===undefined){console.warn('Skipped an unreadable cloud record',c.key);continue;}
@@ -121,7 +121,7 @@ const Sync={
    if(key==='s_settings'){SYNCED_SETTINGS.forEach(k=>{if(obj[k]!==undefined)S.settings[k]=obj[k];});continue;}
    if(key==='s_categories'){if(Array.isArray(obj.expense)&&Array.isArray(obj.income))S.categories=obj;continue;}
    if(key==='s_reminderState'){S.reminderState=obj;continue;}
-   if(key==='s_cash'){S.cash=obj;continue;}if(key==='s_collect'){if(obj&&typeof obj==='object'&&!Array.isArray(obj))S.collect=obj;continue;}
+   if(key==='s_cash'){S.cash=obj;continue;}if(key==='s_bc'){if(obj&&typeof obj==='object'&&!Array.isArray(obj))S.bc=obj;continue;}if(key==='s_collect'){if(obj&&typeof obj==='object'&&!Array.isArray(obj))S.collect=obj;continue;}
    const list=KINDS[key[0]],id=key.slice(2);const ix=idx[list]||(idx[list]=new Map(S[list].map((x,i)=>[x.id,i])));
    const i=ix.get(id);
    if(obj===null){if(i!==undefined)S[list][i]=null;ix.delete(id);}

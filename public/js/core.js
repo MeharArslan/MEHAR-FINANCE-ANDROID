@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.7.1';
+const APP_VERSION='2.8.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -123,7 +123,7 @@ const LEGACY_KEY='meharFinance.v1',SCHEMA=1;
 let STORAGE_KEY=null;
 let LOAD_ERROR=null;
 function defaultSettings(){return{setupDone:true,userName:'',theme:'system',hideBalances:false,lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0,trackExpenses:true,reminderDays:7,backupDays:30,reviewDays:30,lastBackup:null,notify:true,notifyTime:'09:00',secure:false,lastNotified:'',sidebarCollapsed:false,recent:{},voiceLang:'en-PK'};}
-function defaultState(){return{schemaVersion:SCHEMA,people:[],loans:[],transactions:[],reminders:[],reminderState:{},cash:{},collect:{},categories:{expense:DEFAULT_EXP.map(([id,name])=>({id,name})),income:DEFAULT_INC.map(([id,name])=>({id,name}))},audit:[],settings:defaultSettings()};}
+function defaultState(){return{schemaVersion:SCHEMA,people:[],loans:[],transactions:[],reminders:[],reminderState:{},cash:{},collect:{},bc:{},categories:{expense:DEFAULT_EXP.map(([id,name])=>({id,name})),income:DEFAULT_INC.map(([id,name])=>({id,name}))},audit:[],settings:defaultSettings()};}
 /* Removes sample records that older versions could insert. A sample loan on which
    the user recorded a genuine entry is kept in full, so nothing real is lost. */
 function stripDemo(st){
@@ -140,7 +140,7 @@ function migrate(d){
  ['people','loans','transactions','reminders','audit'].forEach(k=>{if(Array.isArray(d[k]))out[k]=d[k];});
  if(d.reminderState&&typeof d.reminderState==='object'&&!Array.isArray(d.reminderState))out.reminderState=d.reminderState;
  if(d.categories&&Array.isArray(d.categories.expense)&&Array.isArray(d.categories.income))out.categories=d.categories;
- if(d.cash&&typeof d.cash==='object'&&!Array.isArray(d.cash))out.cash=d.cash;if(d.collect&&typeof d.collect==='object'&&!Array.isArray(d.collect))out.collect=d.collect;
+ if(d.cash&&typeof d.cash==='object'&&!Array.isArray(d.cash))out.cash=d.cash;if(d.collect&&typeof d.collect==='object'&&!Array.isArray(d.collect))out.collect=d.collect;if(d.bc&&typeof d.bc==='object'&&!Array.isArray(d.bc))out.bc=d.bc;
  out.settings=Object.assign(defaultSettings(),d.settings||{});out.settings.setupDone=true;if(!d.settings||d.settings.notifyTime===undefined)out.settings.notify=true;
  if(!out.settings.recent||typeof out.settings.recent!=='object')out.settings.recent={};
  out.loans.forEach(l=>{if(!Array.isArray(l.providerChecks))l.providerChecks=[];if(!Array.isArray(l.attachments))l.attachments=[];if(!Array.isArray(l.customSchedule))l.customSchedule=[];});
@@ -156,11 +156,11 @@ const Store={
 };
 let S=defaultState();
 let VER=0;
-function audit(action,entity,entityId,summary,extra){S.audit.push(Object.assign({id:U.uid('au'),ts:new Date().toISOString(),action,entity,entityId,summary},extra||{}));if(S.audit.length>3000)S.audit.splice(0,S.audit.length-3000);}
+function audit(action,entity,entityId,summary,extra){S.audit.push(Object.assign({id:U.uid('au'),ts:new Date().toISOString(),action,entity,entityId,summary,dev:typeof DEV!=='undefined'?DEV:''},extra||{}));if(S.audit.length>3000)S.audit.splice(0,S.audit.length-3000);}
 /* Atomic mutation: apply, persist, roll back on failure. */
 function commit(fn){
  const snap=JSON.stringify(S);
- try{fn(S);Store.save(S);VER++;Sync.touch();return true;}
+ try{fn(S);if(typeof stampDev==='function')stampDev(S);Store.save(S);VER++;Sync.touch();return true;}
  catch(e){S=JSON.parse(snap);VER++;console.error(e);toast(e&&(e.name==='QuotaExceededError'||e.code===22)?'Storage is full — remove attachments or export a backup.':'Could not save: '+(e.message||e),'error');return false;}
 }
 
