@@ -2,3 +2,4 @@ Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologou
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 Hanken Grotesk and Bricolage Grotesque: SIL Open Font License 1.1 (https://openfontlicense.org)
+Noto Nastaliq Urdu (nastaliq-400.woff2, nastaliq-700.woff2): Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1.

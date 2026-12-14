@@ -67,6 +67,17 @@ class MainActivity : Activity() {
     private lateinit var bottomBar: View
 
     companion object {
+        @Volatile
+        private var live: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** A bank message just arrived. If the app is running, it adds it straight away. */
+        fun bankArrived(): Boolean {
+            val a = live?.get() ?: return false
+            if (a.isFinishing || a.isDestroyed || !a.appLoaded) return false
+            a.js("window.MFBankNow&&window.MFBankNow()")
+            return true
+        }
+
         private const val REQUEST_OPEN_FILE = 4101
         private const val REQUEST_SAVE_FILE = 4102
         private const val REQUEST_CONTACT = 4103
@@ -88,6 +99,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        live = java.lang.ref.WeakReference(this)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         webView = WebView(this)
         webView.setBackgroundColor(Color.rgb(22, 33, 95))
@@ -479,6 +491,21 @@ class MainActivity : Activity() {
             else -> "ask"
         }
 
+        /** Bank app alerts (UBL Digital, JazzCash...) need notification access, given in phone settings. */
+        @JavascriptInterface
+        fun notifyReadState(): String = if (BankNotifyListener.enabled(applicationContext)) "on" else "off"
+
+        @JavascriptInterface
+        fun openNotifyAccess() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                }
+            }
+        }
+
         @JavascriptInterface
         fun setSmsRead(on: Boolean) {
             BankSmsReceiver.setOn(applicationContext, on)
@@ -796,6 +823,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (live?.get() === this) live = null
         handler.removeCallbacksAndMessages(null)
         if (::webView.isInitialized) {
             webView.stopLoading()

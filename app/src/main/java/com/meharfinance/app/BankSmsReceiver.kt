@@ -24,7 +24,7 @@ class BankSmsReceiver : BroadcastReceiver() {
         for ((from, text) in bySender) {
             val body = text.toString()
             if (!isMoney(body)) continue
-            add(context, from, body, System.currentTimeMillis())
+            add(context, from, body, System.currentTimeMillis(), false, "sms")
         }
     }
 
@@ -41,23 +41,40 @@ class BankSmsReceiver : BroadcastReceiver() {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
         }
 
+        fun isOn(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", false)
+
+        private val IN_WORDS = Regex("(?i)(received|credited|deposited|cash ?in|refund|reversed)")
+
+        /** Keeps one money message for the app. The same text is kept only once, whichever way it arrived. */
         @Synchronized
-        private fun add(context: Context, from: String, body: String, at: Long, quiet: Boolean = false) {
+        fun add(context: Context, from: String, body: String, at: Long, quiet: Boolean = false, via: String = "sms") {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val sig = body.replace(Regex("\\s+"), " ").trim().hashCode().toString()
+            val seen = try { JSONArray(prefs.getString("sigs", "[]")) } catch (_: Exception) { JSONArray() }
+            for (i in 0 until seen.length()) if (seen.optString(i) == sig) return
+            seen.put(sig)
+            val keepSigs = JSONArray()
+            for (i in maxOf(0, seen.length() - 300) until seen.length()) keepSigs.put(seen.get(i))
             val list = try { JSONArray(prefs.getString("list", "[]")) } catch (_: Exception) { JSONArray() }
             val item = JSONObject()
             item.put("from", from.take(40))
             item.put("body", body.take(1500))
             item.put("at", at)
+            item.put("via", via)
             list.put(item)
             val keep = JSONArray()
-            val start = maxOf(0, list.length() - 50)
-            for (i in start until list.length()) keep.put(list.get(i))
-            prefs.edit().putString("list", keep.toString()).apply()
-            prefs.edit().putLong("seen", maxOf(prefs.getLong("seen", 0L), at)).apply()
+            for (i in maxOf(0, list.length() - 80) until list.length()) keep.put(list.get(i))
+            prefs.edit()
+                .putString("list", keep.toString())
+                .putString("sigs", keepSigs.toString())
+                .putLong("seen", maxOf(prefs.getLong("seen", 0L), at))
+                .apply()
             if (quiet) return
-            val amount = AMOUNT.find(body)?.value ?: "Bank SMS"
-            Reminders.notify(context, "banksms@$at", "$amount: new bank SMS", "Open Mehar Finance to add it.", "#/history")
+            val open = MainActivity.bankArrived()
+            val amount = AMOUNT.find(body)?.value?.trim() ?: "Bank alert"
+            val title = if (IN_WORDS.containsMatchIn(body)) "Money in: $amount" else "Money out: $amount"
+            val text = if (open) "Added to Mehar Finance." else "Saved. Mehar Finance adds it to your balance as soon as the app opens."
+            Reminders.notify(context, "banksms@$at", title, text, "#/history")
         }
 
         /** Bank SMS in the inbox newer than [since] that the live listener missed (phone asleep, app stopped). */
@@ -75,7 +92,7 @@ class BankSmsReceiver : BroadcastReceiver() {
                     while (it.moveToNext()) {
                         val body = it.getString(1) ?: continue
                         if (!isMoney(body)) continue
-                        add(context, it.getString(0) ?: "", body, it.getLong(2), true)
+                        add(context, it.getString(0) ?: "", body, it.getLong(2), true, "sms")
                         found++
                     }
                 }
