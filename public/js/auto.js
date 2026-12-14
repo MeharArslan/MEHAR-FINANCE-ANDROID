@@ -90,11 +90,12 @@ const Alerts={_t:null,_last:'',
   S.reminders.forEach(r=>{if(r.done||r.deleted)return;const st=S.reminderState['custom:'+r.id]||{};const d=st.snoozeUntil&&st.snoozeUntil>r.date?st.snoozeUntil:r.date;put('c:'+r.id,at(d,r.time||tm),r.title,r.note||'Reminder from Mehar Finance','#/reminders');});
   const dn=S.settings.dailyNudge==null?'21:30':S.settings.dailyNudge;if(dn&&S.settings.trackExpenses!==false)[0,1,2,3].forEach(k=>{const d=U.addDays(today,k);if(k===0&&S.transactions.some(t=>!t.voided&&(t.createdAt||'').slice(0,10)===today&&U.fromDate(new Date(t.createdAt))===today))return;put('dn:'+d,at(d,dn),"Today's money",'Did you add what you spent or received today? Tap to add it.','#/add');});
   {const me=U.addDays(U.addMonths(today.slice(0,7)+'-01',1),-1);if(S.transactions.length)put('mb:'+me,at(me,'20:00'),'Match your balance with the bank','End of the month: check that the app shows the same as your bank. Tap to check.','#/balcheck');}
+  if(typeof bills==='function')bills().filter(b=>!b.paid).forEach(b=>{put('bill2:'+b.id,at(U.addDays(b.due,-2),'10:00'),`${b.co} bill due in 2 days`,`${fmtMoney(b.amt)} due on ${U.fmtShort(b.due)}. Tap to pay.`,'#/bills');put('bill0:'+b.id,at(b.due,'10:00'),`${b.co} bill due today`,`${fmtMoney(b.amt)}. Tap to pay.`,'#/bills');});
   if(S.transactions.length)[1,2].forEach(k=>{const first=U.addMonths(today.slice(0,7)+'-01',k),pm=U.addMonths(first,-1).slice(0,7);put('ms:'+pm,at(first,tm),`${U.fmtMonth(pm+'-01')} summary is ready`,'Money in, money out and where it went. Tap to see it.','#/month/'+pm);});
   out.sort((a,b)=>a.at-b.at);return out.slice(0,200);
  },
  push(){clearTimeout(this._t);this._t=setTimeout(()=>this.flush(),150);},
- flush(){clearTimeout(this._t);if(!this.phone()||!Session.uid||Sync.firstLoad)return;let j='[]';try{j=JSON.stringify(this.build());}catch(e){console.error(e);return;}const k=Session.uid+U.today()+j;if(k===this._last)return;this._last=k;try{AndroidBridge.setSchedule(j);}catch(e){}},
+ flush(){clearTimeout(this._t);if(!this.phone()||!Session.uid||Sync.firstLoad||BOOK)return;let j='[]';try{j=JSON.stringify(this.build());}catch(e){console.error(e);return;}const k=Session.uid+U.today()+j;if(k===this._last)return;this._last=k;try{AndroidBridge.setSchedule(j);}catch(e){}},
  clear(){clearTimeout(this._t);this._last='';if(this.phone())try{AndroidBridge.setSchedule('[]');}catch(e){}},
  /* On opening: note what the phone sent while the app was closed */
  collect(){if(!this.phone())return;let a=[];try{a=JSON.parse(AndroidBridge.takeSent()||'[]');}catch(e){}if(a.length)commit(s=>{a.forEach(x=>audit('sms','app','',x.ok?`SMS reminder sent to ${x.who}`:`SMS reminder to ${x.who} was not sent`,{ts:new Date(x.at).toISOString()}));});

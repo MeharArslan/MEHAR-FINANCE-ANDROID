@@ -154,7 +154,7 @@ function txSave(){
  if(!ok){TX.saving=false;if(btn)btn.disabled=false;return;}
  LAST_FP={fp,t:Date.now()};
  Sheet.close(TX.el);render();
- budgetAfter(P.txns);const sl=P.txns.find(x=>x.loanId&&cashFlow(x,getLoan(x.loanId)));if(sl)openSlip(sl.id,true);
+ budgetAfter(P.txns);P.txns.forEach(x=>checkOdd(S.transactions.find(y=>y.id===x.id)));const sl=P.txns.find(x=>x.loanId&&cashFlow(x,getLoan(x.loanId)));if(sl)openSlip(sl.id,true);
  else toast(`Saved — ${TXT[type].t.replace(/^I /,'')} ${S.settings.hideBalances?'':fmtMoney(amount)}`,'success');
 }
 /* ---- Voice entry: parses speech into the form; user must review before saving ---- */
@@ -364,7 +364,7 @@ async function saveTxEdit(id,el){
  const now=new Date().toISOString();
  if(amt===t.amountPaisa&&d.date===t.date&&(d.method===undefined||d.method===t.method)&&(!d.category||d.category===t.category)&&(d.ref||'').trim()===(t.reference||'')&&(d.note||'').trim()===(t.note||'')&&(d.label===undefined||d.label.trim()===t.label)){/* only the pictures changed */if(commit(s=>{const T=s.transactions.find(x=>x.id===id);if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;T.updatedAt=now;audit('update','transaction',id,'Payment proof updated for '+txLabel(T,l));})){Sheet.closeAll();toast('Saved','success');render();}return;}
  const ok=commit(s=>{const T=s.transactions.find(x=>x.id===id);(T.edits=T.edits||[]).push({at:now,before:{amountPaisa:T.amountPaisa,date:T.date,note:T.note,method:T.method,category:T.category},reason:(d.reason||'').trim()});
-  const before=fmtMoney(T.amountPaisa)+' '+T.date;T.amountPaisa=amt;T.date=d.date;if(d.method!==undefined)T.method=d.method;if(d.category)T.category=d.category;if(T.label&&!T.collect&&!T.bc){const lb=(d.label||'').trim();if(OTHER_CAT.includes(T.category)&&lb)T.label=lb;else delete T.label;}T.reference=(d.ref||'').trim();T.note=(d.note||'').trim();T.updatedAt=now;if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;
+  const before=fmtMoney(T.amountPaisa)+' '+T.date;T.amountPaisa=amt;T.date=d.date;if(d.method!==undefined)T.method=d.method;if(d.category&&d.category!==T.category&&(T.type==='expense'||T.type==='income')){const k=learnFrom(T,d.category);if(k)setTimeout(()=>toast(`Learned: next time “${k}” goes to ${catName({type:T.type,category:d.category})}`,'info'),900);}if(d.category)T.category=d.category;if(T.label&&!T.collect&&!T.bc){const lb=(d.label||'').trim();if(OTHER_CAT.includes(T.category)&&lb)T.label=lb;else delete T.label;}T.reference=(d.ref||'').trim();T.note=(d.note||'').trim();T.updatedAt=now;if(EDIT_PROOF.list.length)T.receipts=EDIT_PROOF.list.slice();else delete T.receipts;
   audit('update','transaction',id,`Corrected ${txLabel(T,l)}: ${before} → ${fmtMoney(amt)} ${d.date}`+(d.reason?' — '+d.reason:''));});
  if(!ok)return;Sheet.closeAll();toast('Entry corrected — balances recalculated','success');render();
 }

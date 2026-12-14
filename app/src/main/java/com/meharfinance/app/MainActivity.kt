@@ -482,9 +482,9 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setSmsRead(on: Boolean) {
             BankSmsReceiver.setOn(applicationContext, on)
-            if (on && checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
-                runOnUiThread { askPermission(Manifest.permission.RECEIVE_SMS, REQUEST_SMS, appSettings()) }
-            }
+            val need = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+                .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+            if (on && need.isNotEmpty()) runOnUiThread { requestPermissions(need.toTypedArray(), REQUEST_SMS) }
         }
 
         /** Phone name for the record of which device made a change. */
@@ -496,7 +496,12 @@ class MainActivity : Activity() {
 
         /** Bank SMS that arrived since the app last looked. */
         @JavascriptInterface
-        fun takeBankSms(): String = BankSmsReceiver.take(applicationContext)
+        fun takeBankSms(sinceMs: Double): String {
+            if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED && sinceMs > 0) {
+                BankSmsReceiver.scanInbox(applicationContext, sinceMs.toLong())
+            }
+            return BankSmsReceiver.take(applicationContext)
+        }
 
         /** Text of an SMS the user shared to the app, once. */
         @JavascriptInterface

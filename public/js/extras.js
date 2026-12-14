@@ -34,14 +34,14 @@ function openSmsEntry(text){
   q('#se-hint').textContent=P.bank?`Read as ${P.bank.toUpperCase()} SMS.`:'';};
  el.querySelectorAll('[data-d]').forEach(b=>b.addEventListener('click',()=>{dir=b.dataset.d;paint();}));el.querySelectorAll('[data-ac]').forEach(b=>b.addEventListener('click',()=>{acct=b.dataset.ac;paint();}));
  q('#se-t').addEventListener('input',()=>{const p=parseBankSms(q('#se-t').value);if(!p)return;P=p;if(p.dir)dir=p.dir;acct=p.acct;if(p.amount)f.amount.value=groupAmount(U.amtStr(p.amount));f.date.value=p.date;if(p.ref)f.ref.value=p.ref;if(p.party)f.note.value=(p.dir==='in'?'From ':'To ')+p.party;paint();});
- paint();if(!P.text)setTimeout(()=>q('#se-t').focus(),250);
+ paint();const lc=()=>{const r=learnedCat(dir,q('#se-t').value);if(r)q('#se-cat').value=r;};lc();q('#se-t').addEventListener('input',()=>setTimeout(lc,10));if(!P.text)setTimeout(()=>q('#se-t').focus(),250);
  q('#se-go').addEventListener('click',()=>{const a=U.parseAmount(f.amount.value),e=[];if(!a.ok||!a.value)e.push('Amount: '+(a.error||'write the amount'));if(!U.validDate(f.date.value))e.push('Choose a date');
   if(e.length){q('#se-err').innerHTML=`<div class="errors">${e.map(esc).join('<br>')}</div>`;return;}
   const ref=f.ref.value.trim(),dup=S.transactions.find(t=>!t.voided&&((ref&&t.reference===ref)||(t.amountPaisa===a.value&&t.date===f.date.value&&t.type===(dir==='in'?'income':'expense'))));
   if(dup&&!q('#se-go').dataset.ok){q('#se-go').dataset.ok=1;q('#se-err').innerHTML=`<div class="note warn">${I('alert')}<div>An entry of ${esc(fmtMoney(dup.amountPaisa))} on ${esc(U.fmtDate(dup.date))} already looks like this one. Tap Save again to add it anyway.</div></div>`;return;}
   const tid=U.uid('tx'),now=new Date().toISOString(),cat=q('#se-cat').value;
   if(commit(s=>{s.transactions.push({id:tid,type:dir==='in'?'income':'expense',category:cat,amountPaisa:a.value,date:f.date.value,method:ACCT_OF[acct],reference:ref,note:f.note.value.trim(),source:'sms',createdAt:now});audit('create','transaction',tid,`From bank SMS: ${dir==='in'?'money in':'money out'} ${fmtMoney(a.value)}`);})){
-   Sheet.close(el);toast('Saved from SMS','success');render();if(dir==='out')budgetAfter([{type:'expense',category:cat,amountPaisa:a.value,date:f.date.value}]);}});
+   Sheet.close(el);toast('Saved from SMS','success');render();if(dir==='out'){budgetAfter([{type:'expense',category:cat,amountPaisa:a.value,date:f.date.value}]);checkOdd(S.transactions.find(t=>t.id===tid));}}});
 }
 
 /* ---------------- 3. Budgets ---------------- */

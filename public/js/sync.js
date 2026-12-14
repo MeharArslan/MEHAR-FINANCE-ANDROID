@@ -5,12 +5,12 @@
    Edits to different records merge on their own; if the SAME record was changed in two
    places, nothing is overwritten — it is listed as a conflict for the user to decide. */
 const KINDS={p:'people',l:'loans',t:'transactions',r:'reminders',a:'audit'};
-const SYNCED_SETTINGS=['userName','trackExpenses','reminderDays','backupDays','reviewDays','budgets','goals','bigGuard','dailyNudge'];
+const SYNCED_SETTINGS=['userName','trackExpenses','reminderDays','backupDays','reviewDays','budgets','goals','bigGuard','dailyNudge','books','bills','catRules'];
 const Sync={
  uid:null,meta:null,st:'idle',err:'',last:0,_t:null,_retry:null,_since:0,_busy:false,_again:false,_unsub:null,_gen:0,firstLoad:false,
  dev:(()=>{try{let d=localStorage.getItem('meharFinance.deviceId');if(!d){d=U.uid('dev');localStorage.setItem('meharFinance.deviceId',d);}return d;}catch(e){return 'dev';}})(),
  hash(s){let a=0xdeadbeef,b=0x41c6ce57;for(let i=0,c;i<s.length;i++){c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return (4294967296*(2097151&b)+(a>>>0)).toString(36);},
- metaKey(){return 'meharFinance.sync.'+this.uid;},
+ metaKey(){return 'meharFinance.sync.'+(this.path||this.uid);},
  loadMeta(){let m=null;try{m=JSON.parse(localStorage.getItem(this.metaKey())||'null');}catch(e){}
   this.meta=Object.assign({cursor:0,last:0,recs:{},base:{},conflicts:{},gone:{},legacyCloud:false,loaded:false},m||{});this.last=this.meta.last||0;},
  saveMeta(){try{localStorage.setItem(this.metaKey(),JSON.stringify(this.meta));}catch(e){console.warn('sync state not saved',e.name);}},
@@ -19,7 +19,7 @@ const Sync={
  flat(st){const m=new Map();for(const k in KINDS)for(const x of st[KINDS[k]])if(x&&x.id)m.set(k+'_'+x.id,x);const s=this.singles(st);for(const k in s)m.set(k,s[k]);return m;},
  hashOf(key,obj){return key[0]==='a'?'1':this.hash(JSON.stringify(obj));},
  start(uid){
-  this.stop();this.uid=uid;this.loadMeta();const g=++this._gen;this.firstLoad=!this.meta.loaded;this.set(navigator.onLine===false?'offline':'syncing');
+  this.stop();this.uid=uid;this.path=uid+(BOOK?'/books/'+BOOK:'');this.loadMeta();const g=++this._gen;this.firstLoad=!this.meta.loaded;this.set(navigator.onLine===false?'offline':'syncing');
   Files.start(uid).then(()=>{if(g===this._gen&&Files.wait.size)this.touch();});
   return this.run(g);
  },
@@ -50,12 +50,12 @@ const Sync={
   this._p=this._pass(g);try{await this._p;}finally{if(g===this._gen){this._busy=false;if(this._again){this._again=false;this._t=setTimeout(()=>this.run(g),200);}}}
  },
  async _pass(g){
-  const api=MFCloud.store,uid=this.uid;
+  const api=MFCloud.store,uid=this.path||this.uid,owner=this.uid;
   try{
    if(!this._unsub){
     const rows=await api.fetchSince(uid,this.meta.cursor-600000);if(g!==this._gen)return;
     this.apply(rows);
-    if(!this.meta.legacyCloud){const raw=await api.legacy(uid);if(g!==this._gen)return;
+    if(!this.meta.legacyCloud&&!BOOK){const raw=await api.legacy(uid);if(g!==this._gen)return;
      if(raw){try{this.adopt(migrate(JSON.parse(raw)),false);}catch(e){console.error(e);}}
      this.meta.legacyCloud=true;}
     this.meta.loaded=true;if(this.firstLoad){this.firstLoad=false;softRender();}autoKick();
@@ -73,7 +73,7 @@ const Sync={
     if(res.clashes.length)this.apply(res.clashes,true);
     this.saveMeta();if(!res.saved.length&&++stuck>3)break;
    }
-   await Files.flush(uid);if(g!==this._gen)return;
+   await Files.flush(owner);if(g!==this._gen)return;
    if(!this._unsub)this._unsub=api.listen(uid,this.meta.cursor-600000,(rows,cached)=>{if(g!==this._gen)return;if(rows.length)this.apply(rows);if(!cached&&!this._busy){if(this.hasPending()){if(!this._since)this.touch();}else this.done();}},e=>{if(g!==this._gen)return;this._unsub=null;this.fail(e,g);});
    this.done();
   }catch(e){if(g===this._gen)this.fail(e,g);}

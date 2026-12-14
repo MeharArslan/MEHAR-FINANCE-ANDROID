@@ -24,6 +24,45 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Separate books (khate): the same record rules, one level down.
+    match /users/{uid}/books/{book}/records/{key} {
+      function validB() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['kind', 'rid', 'rev', 'del', 'data', 'dev', 'at'])
+          && d.keys().hasAll(['kind', 'rid', 'rev', 'del', 'data', 'dev', 'at'])
+          && d.kind in ['p', 'l', 't', 'r', 'a', 's']
+          && d.rid is string && key == d.kind + '_' + d.rid
+          && d.rev is int && d.del is bool
+          && d.data is string && d.data.size() <= 950000
+          && d.dev is string && d.dev.size() <= 100
+          && d.at == request.time;
+      }
+      allow read: if owner(uid);
+      allow create: if owner(uid) && validB() && request.resource.data.rev == 1;
+      allow update: if owner(uid) && validB() && request.resource.data.rev == resource.data.rev + 1;
+      allow delete: if false;
+    }
+
+    // Shared khata link: anyone with the long secret link can read one loan's statement
+    // and only mark it as confirmed or not. Only the owner can write the statement.
+    match /shares/{token} {
+      function shape(d) {
+        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote'])
+          && d.owner is string && d.data is string && d.data.size() <= 200000;
+      }
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null && token.size() >= 20
+        && request.resource.data.owner == request.auth.uid && shape(request.resource.data);
+      allow update: if (request.auth != null && resource.data.owner == request.auth.uid
+          && request.resource.data.owner == request.auth.uid && shape(request.resource.data))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt', 'ackNote'])
+          && request.resource.data.ack is bool
+          && request.resource.data.ackAt is string && request.resource.data.ackAt.size() <= 40
+          && request.resource.data.ackNote is string && request.resource.data.ackNote.size() <= 300);
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+
     // Payment proof pictures. Written once, readable only by the owner.
     match /users/{uid}/files/{id} {
       allow read, delete: if owner(uid);

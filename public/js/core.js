@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.8.0';
+const APP_VERSION='2.9.0';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={
@@ -121,6 +121,8 @@ const DEFAULT_INC=[['salary','Salary'],['business','Business'],['other_income','
    accounts on the same device can never mix. */
 const LEGACY_KEY='meharFinance.v1',SCHEMA=1;
 let STORAGE_KEY=null;
+/* the open book (khata): '' is Personal, the main one */
+let BOOK='';
 let LOAD_ERROR=null;
 function defaultSettings(){return{setupDone:true,userName:'',theme:'system',hideBalances:false,lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0,trackExpenses:true,reminderDays:7,backupDays:30,reviewDays:30,lastBackup:null,notify:true,notifyTime:'09:00',secure:false,lastNotified:'',sidebarCollapsed:false,recent:{},voiceLang:'en-PK'};}
 function defaultState(){return{schemaVersion:SCHEMA,people:[],loans:[],transactions:[],reminders:[],reminderState:{},cash:{},collect:{},bc:{},categories:{expense:DEFAULT_EXP.map(([id,name])=>({id,name})),income:DEFAULT_INC.map(([id,name])=>({id,name}))},audit:[],settings:defaultSettings()};}
@@ -320,6 +322,8 @@ function reminderItems(){
   if(age>=+S.settings.backupDays)items.push({key:'backup:'+today.slice(0,7)+':'+Math.floor((new Date().getDate()-1)/7),kind:'backup',date:today,days:0,title:'Back up your data',text:last?`Last backup ${U.fmtDate(last)}`:'No backup exported yet'});
  }
  if(typeof budgetAlerts==='function')budgetAlerts().forEach(b=>items.push({key:`budget:${b.k}:${today.slice(0,7)}:${b.sp>=b.lim?1:0}`,kind:'budget',date:today,days:0,title:b.sp>=b.lim?`${b.name}: budget used up`:`${b.name}: ${Math.round(b.sp/b.lim*100)}% of budget used`,text:`${fmtMoney(b.sp)} of ${fmtMoney(b.lim)} this month`}));
+ if(typeof oddList==='function')oddList().forEach(o=>items.push({key:'odd:'+o.key,kind:'odd',date:today,days:0,tx:o.tx,title:o.title,text:o.text}));
+ if(typeof billAlerts==='function')billAlerts().forEach(b=>{const d=U.daysBetween(today,b.due);items.push({key:'bill:'+b.id+':'+b.due,kind:'bill',date:b.due,days:0,bid:b.id,title:`${b.co} bill ${d<0?'is late':d===0?'due today':'due in '+d+' day'+(d>1?'s':'')}`,text:fmtMoney(b.amt)});});
  if(+today.slice(8)<=5&&S.transactions.length){const pm=U.addMonths(today.slice(0,7)+'-01',-1).slice(0,7);items.push({key:'month:'+pm,kind:'month',date:today,days:0,mk:pm,title:`${U.fmtMonth(pm+'-01')} summary is ready`,text:'Money in, money out and where it went'});}
  items.forEach(it=>{const st=S.reminderState[it.key]||{};it.snoozed=!!(st.snoozeUntil&&st.snoozeUntil>today);it.dismissed=!!st.dismissed;});
  return items.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);

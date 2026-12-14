@@ -24,37 +24,65 @@ class BankSmsReceiver : BroadcastReceiver() {
         for ((from, text) in bySender) {
             val body = text.toString()
             if (!isMoney(body)) continue
-            add(context, from, body)
+            add(context, from, body, System.currentTimeMillis())
         }
     }
 
     companion object {
         private const val PREFS = "bank_sms"
-        private val AMOUNT = Regex("(?i)(rs\\.?|pkr)\\s*[0-9][0-9,]*(\\.[0-9]{1,2})?")
-        private val ACTION = Regex("(?i)(credit|debit|received|sent|transfer|withdraw|deposit|paid|purchase|cash ?in|cash ?out|deducted)")
-        private val SECRET = Regex("(?i)(otp|one.time|password|pin code|verification code|do not share)")
+        private val AMOUNT = Regex("(?i)((rs|pkr|amt|amount)\\.?\\s*[:=]?\\s*[0-9][0-9,]*(\\.[0-9]{1,2})?|[0-9][0-9,]{2,}(\\.[0-9]{1,2})?\\s*(rs|pkr))")
+        private val ACTION = Regex("(?i)(credit|debit|received|sent|transfer|withdr|deposit|paid|purchase|cash ?in|cash ?out|deducted|ibft|raast|funds|atm|pos |payment|charged|refund|reversed|txn|transaction|bill|due)")
+        private val SECRET = Regex("(?i)(otp|one.time|password|pin code|verification code|do not share|activation code)")
+        private val ASK = Regex("(?i)(apply now|get loan|win |offer|discount|% off|click here|download app)")
 
-        fun isMoney(body: String): Boolean = AMOUNT.containsMatchIn(body) && ACTION.containsMatchIn(body) && !SECRET.containsMatchIn(body)
+        fun isMoney(body: String): Boolean = AMOUNT.containsMatchIn(body) && ACTION.containsMatchIn(body) && !SECRET.containsMatchIn(body) && !ASK.containsMatchIn(body)
 
         fun setOn(context: Context, on: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
         }
 
         @Synchronized
-        private fun add(context: Context, from: String, body: String) {
+        private fun add(context: Context, from: String, body: String, at: Long, quiet: Boolean = false) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val list = try { JSONArray(prefs.getString("list", "[]")) } catch (_: Exception) { JSONArray() }
             val item = JSONObject()
             item.put("from", from.take(40))
             item.put("body", body.take(1500))
-            item.put("at", System.currentTimeMillis())
+            item.put("at", at)
             list.put(item)
             val keep = JSONArray()
             val start = maxOf(0, list.length() - 50)
             for (i in start until list.length()) keep.put(list.get(i))
             prefs.edit().putString("list", keep.toString()).apply()
+            prefs.edit().putLong("seen", maxOf(prefs.getLong("seen", 0L), at)).apply()
+            if (quiet) return
             val amount = AMOUNT.find(body)?.value ?: "Bank SMS"
-            Reminders.notify(context, "banksms@" + item.optLong("at"), "$amount: new bank SMS", "Tap to add it to Mehar Finance.", "#/history")
+            Reminders.notify(context, "banksms@$at", "$amount: new bank SMS", "Open Mehar Finance to add it.", "#/history")
+        }
+
+        /** Bank SMS in the inbox newer than [since] that the live listener missed (phone asleep, app stopped). */
+        fun scanInbox(context: Context, since: Long): Int {
+            var found = 0
+            try {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val from = maxOf(since, prefs.getLong("scanned", 0L) - 600_000L)
+                val c = context.contentResolver.query(
+                    Telephony.Sms.Inbox.CONTENT_URI,
+                    arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                    Telephony.Sms.DATE + " > ?", arrayOf(from.toString()), Telephony.Sms.DATE + " ASC LIMIT 400"
+                ) ?: return 0
+                c.use {
+                    while (it.moveToNext()) {
+                        val body = it.getString(1) ?: continue
+                        if (!isMoney(body)) continue
+                        add(context, it.getString(0) ?: "", body, it.getLong(2), true)
+                        found++
+                    }
+                }
+                prefs.edit().putLong("scanned", System.currentTimeMillis()).apply()
+            } catch (_: Exception) {
+            }
+            return found
         }
 
         @Synchronized

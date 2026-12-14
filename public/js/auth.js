@@ -16,7 +16,7 @@ const Session={uid:null,email:'',mode:'signin',pendingName:'',busy:false,resolve
  open(u){
   this.email=u.email||this.email;if(this.uid===u.uid){if(!Photo.data)Photo.load();return;}
   if(this.uid)this.wipeMemory();
-  this.uid=u.uid;STORAGE_KEY=LEGACY_KEY+'.u.'+u.uid;S=Store.load();VER++;endSplash();if(localStorage.getItem('mf.pinreset')===u.uid){localStorage.removeItem('mf.pinreset');if(S.settings.lockEnabled){Object.assign(S.settings,{lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0});try{Store.save(S);}catch(e){}}}
+  this.uid=u.uid;try{BOOK=localStorage.getItem('mf.book.'+u.uid)||'';}catch(e){BOOK='';}STORAGE_KEY=LEGACY_KEY+'.u.'+u.uid+(BOOK?'.b.'+BOOK:'');S=Store.load();VER++;endSplash();if(localStorage.getItem('mf.pinreset')===u.uid){localStorage.removeItem('mf.pinreset');if(S.settings.lockEnabled){Object.assign(S.settings,{lockEnabled:false,pinHash:'',pinSalt:'',bio:false,autoLockMin:0});try{Store.save(S);}catch(e){}}}
   const nm=this.pendingName||u.displayName||'';this.pendingName='';if(nm&&!S.settings.userName){S.settings.userName=nm.slice(0,40);try{Store.save(S);}catch(e){}}
   try{localStorage.setItem('mf.session',JSON.stringify({uid:u.uid,email:this.email}));}catch(e){}
   this.busy=false;$('#auth').innerHTML='';document.body.classList.remove('is-auth','is-boot');document.body.classList.add('is-in');
