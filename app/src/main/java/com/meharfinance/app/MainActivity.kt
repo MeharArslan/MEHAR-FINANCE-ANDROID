@@ -30,6 +30,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingSaveBytes: ByteArray? = null
     private var cameraUri: Uri? = null
+    private var pendingMic: PermissionRequest? = null
     private var googleToken: String? = null
     private var route = ""
     private lateinit var topBar: View
@@ -84,12 +86,13 @@ class MainActivity : Activity() {
         private const val REQUEST_NOTIFY = 4201
         private const val REQUEST_SMS = 4202
         private const val REQUEST_VOICE = 4104
+        private const val REQUEST_MIC = 4203
         private const val GOOGLE_URL = "https://mehar-finance-app.firebaseapp.com/google?state="
         private const val HOST = "mehar-finance-app.web.app"
         private const val APP_URL = "https://mehar-finance-app.web.app/"
         private const val LEGACY_URL = "file:///android_asset/legacy.html"
         private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-            "img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
             "https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
 
@@ -238,6 +241,11 @@ class MainActivity : Activity() {
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (requestCode == REQUEST_NOTIFY) js("window.MFPerm&&window.MFPerm('notify',$granted)")
         if (requestCode == REQUEST_SMS) js("window.MFPerm&&window.MFPerm('sms',$granted)")
+        if (requestCode == REQUEST_MIC) {
+            val r = pendingMic
+            pendingMic = null
+            if (granted) r?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else r?.deny()
+        }
     }
 
     private fun askPermission(name: String, code: Int, settings: Intent) {
@@ -353,6 +361,23 @@ class MainActivity : Activity() {
     }
 
     private inner class AppChrome : WebChromeClient() {
+        /** Voice messages in the hisaab chat: only this app's own pages may use the microphone. */
+        override fun onPermissionRequest(request: PermissionRequest?) {
+            val r = request ?: return
+            runOnUiThread {
+                val audioOnly = r.resources.all { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+                if (!audioOnly || r.origin?.host != HOST) {
+                    r.deny()
+                } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    r.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                } else {
+                    pendingMic?.deny()
+                    pendingMic = r
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+                }
+            }
+        }
+
         override fun onShowFileChooser(
             webView: WebView?,
             filePathCallback: ValueCallback<Array<Uri>>?,
@@ -394,7 +419,7 @@ class MainActivity : Activity() {
                         val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
                         camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
                         camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        launch = Intent.createChooser(pick, "Add payment proof")
+                        launch = Intent.createChooser(pick, "Add a picture")
                         launch.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
                     }
                 } catch (_: Exception) {

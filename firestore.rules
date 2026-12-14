@@ -47,20 +47,44 @@ service cloud.firestore {
     // and only mark it as confirmed or not. Only the owner can write the statement.
     match /shares/{token} {
       function shape(d) {
-        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote'])
-          && d.owner is string && d.data is string && d.data.size() <= 200000;
+        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote', 'active'])
+          && d.owner is string && d.data is string && d.data.size() <= 200000
+          && (!('active' in d) || d.active is bool);
       }
-      allow get: if true;
+      function isOwner() { return request.auth != null && resource.data.owner == request.auth.uid; }
+      function live() { return resource.data.get('active', true) == true; }
+      allow get: if live() || isOwner();
       allow list: if false;
       allow create: if request.auth != null && token.size() >= 20
         && request.resource.data.owner == request.auth.uid && shape(request.resource.data);
-      allow update: if (request.auth != null && resource.data.owner == request.auth.uid
-          && request.resource.data.owner == request.auth.uid && shape(request.resource.data))
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt', 'ackNote'])
+      allow update: if (isOwner() && request.resource.data.owner == request.auth.uid && shape(request.resource.data))
+        || (live()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt', 'ackNote'])
           && request.resource.data.ack is bool
           && request.resource.data.ackAt is string && request.resource.data.ackAt.size() <= 40
           && request.resource.data.ackNote is string && request.resource.data.ackNote.size() <= 300);
-      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow delete: if isOwner();
+
+      // Messages between the owner and the person the statement is shared with.
+      match /msgs/{mid} {
+        function sh() { return get(/databases/$(database)/documents/shares/$(token)).data; }
+        function owns() { return request.auth != null && request.auth.uid == sh().owner; }
+        function shareOn() { return sh().get('active', true) == true; }
+        function msg(d) {
+          return d.keys().hasOnly(['from', 'text', 'at', 'img', 'voice', 'dur'])
+            && d.from in ['owner', 'guest']
+            && d.text is string && d.text.size() <= 1000
+            && d.at is string && d.at.size() <= 40
+            && (!('img' in d) || (d.img is string && d.img.size() <= 450000))
+            && (!('voice' in d) || (d.voice is string && d.voice.size() <= 450000))
+            && (!('dur' in d) || (d.dur is int && d.dur >= 0 && d.dur <= 120));
+        }
+        allow get, list: if shareOn() || owns();
+        allow create: if mid.size() >= 8 && mid.size() <= 40 && msg(request.resource.data)
+          && ((request.resource.data.from == 'guest' && shareOn()) || (request.resource.data.from == 'owner' && owns()));
+        allow update: if false;
+        allow delete: if owns();
+      }
     }
 
     // Payment proof pictures. Written once, readable only by the owner.

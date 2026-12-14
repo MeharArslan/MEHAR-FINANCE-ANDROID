@@ -36,14 +36,14 @@ async function verifyMe(why,name){
 const BOOK_DAYS=30;
 function bookStats(id){try{const raw=localStorage.getItem(LEGACY_KEY+'.u.'+Session.uid+(id?'.b.'+id:''));if(!raw)return null;const o=JSON.parse(raw);return {n:(o.transactions||[]).filter(t=>!t.voided).length,l:(o.loans||[]).filter(l=>!l.deleted).length};}catch(e){return null;}}
 const allBooks=()=>{const m=!BOOK?(S.settings.books||[]):(()=>{try{return JSON.parse(localStorage.getItem('mf.books.'+Session.uid)||'[]');}catch(e){return [];}})();return m;};
-function openBooks(){const L=bookList(),gone=allBooks().filter(b=>b.deleted&&b.deletedAt&&Date.now()-Date.parse(b.deletedAt)<BOOK_DAYS*864e5);
+function openBooks(){const L=bookList(),gone=allBooks().filter(b=>b.deleted&&!b.purged&&b.deletedAt&&Date.now()-Date.parse(b.deletedAt)<BOOK_DAYS*864e5);
  const sub=(id,b)=>{const st=bookStats(id),parts=[];if(st){parts.push(`${st.n} entr${st.n===1?'y':'ies'}`);if(st.l)parts.push(`${st.l} loan${st.l>1?'s':''}`);}
   if(!id)parts.push('Bank SMS go here');else if(b&&b.at)parts.push('Made '+U.fmtShort(b.at.slice(0,10)));return parts.join(' · ');};
  const row=(id,name,i,b)=>{const on=id===BOOK;return `<div class="bk-row${on?' on':''}"><button class="bk-open" data-book="${esc(id)}" aria-label="Open ${esc(name)}"><span class="bk-av c${i%5}">${id?esc(name.trim().charAt(0).toUpperCase()||'B'):I('home','sm')}</span><span class="bk-m"><b>${esc(name)}</b><small>${esc(sub(id,b))}</small></span>${on?`<span class="bk-now">Open</span>`:I('chevR','sm')}</button>${id&&!BOOK?`<button class="bk-del" data-bdel="${esc(id)}" aria-label="Delete ${esc(name)}">${I('trash','sm')}</button>`:''}</div>`;};
  const el=Sheet.open('Books',`<p class="lead">Each book keeps its own balance, loans and reports. Use one for a house, a shop or family money.</p>
  <div class="bk-list">${row('','Personal',0)}${L.map((b,i)=>row(b.id,b.name,i+1,b)).join('')}</div>
  ${BOOK?`<p class="hint">${I('info','sm')} Open Personal to add or delete books.</p>`:`<form id="bkf" class="bk-new" novalidate><input name="n" maxlength="40" placeholder="New book, e.g. House construction" aria-label="New book name" autocomplete="off"><button class="btn primary" id="bk-go">${I('plus','sm')}Add</button></form><div id="bk-err"></div>`}
- ${!BOOK&&gone.length?`<div class="bk-gone"><div class="bk-h">Deleted books</div>${gone.map(b=>{const d=BOOK_DAYS-Math.floor((Date.now()-Date.parse(b.deletedAt))/864e5);return `<div class="bk-row gone"><span class="bk-av">${I('trash','sm')}</span><span class="bk-m"><b>${esc(b.name)}</b><small>${d<=1?'Goes today':d+' days left to restore'}</small></span><button class="btn sm secondary" data-brest="${esc(b.id)}">Restore</button></div>`;}).join('')}</div>`:''}`);
+ ${!BOOK&&gone.length?`<a class="bk-binlink" href="#/bin" data-act="sheet-close">${I('trash','sm')}<span>${gone.length} deleted book${gone.length>1?'s':''} in the Recycle bin</span>${I('chevR','sm')}</a>`:''}`);
  el.querySelectorAll('[data-book]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.book===BOOK){Sheet.close(el);return;}switchBook(b.dataset.book);}));
  el.querySelectorAll('[data-bdel]').forEach(b=>b.addEventListener('click',()=>deleteBook(b.dataset.bdel)));
  el.querySelectorAll('[data-brest]').forEach(b=>b.addEventListener('click',()=>restoreBook(b.dataset.brest)));
@@ -51,11 +51,11 @@ function openBooks(){const L=bookList(),gone=allBooks().filter(b=>b.deleted&&b.d
   if(!n){err.innerHTML='<div class="errors">Write a name for the book</div>';return;}if(n.toLowerCase()==='personal'||bookList().some(b=>b.name.toLowerCase()===n.toLowerCase())){err.innerHTML='<div class="errors">You already have a book with this name</div>';return;}
   if(commit(s=>{s.settings.books=(s.settings.books||[]).concat([{id:'b'+U.uid('').slice(-10).replace(/[^a-z0-9]/gi,''),name:n.slice(0,40),at:new Date().toISOString()}]);audit('create','book','','New book '+n);})){bookList();Sheet.close(el);toast(`Book “${n}” added`,'success');openBooks();}});}
 async function deleteBook(id){if(BOOK)return;const b=bookList().find(x=>x.id===id);if(!b)return;const st=bookStats(id);
- const r=await confirmBox({title:`Delete “${esc(b.name)}”?`,body:`The book${st&&st.n?` and its ${st.n} entr${st.n===1?'y':'ies'}`:''} will be removed from all your devices. You can restore it from Books for ${BOOK_DAYS} days.`,ok:'Delete book',danger:true});if(!r)return;
+ const r=await confirmBox({title:`Delete “${esc(b.name)}”?`,body:`The book${st&&st.n?` and its ${st.n} entr${st.n===1?'y':'ies'}`:''} will be removed from all your devices. It goes to the Recycle bin, where you can restore it for ${BOOK_DAYS} days.`,ok:'Delete book',danger:true});if(!r)return;
  if(!await verifyMe(`Delete the book “${b.name}”`,b.name))return;
- if(commit(s=>{s.settings.books=(s.settings.books||[]).map(x=>x.id===id?Object.assign({},x,{deleted:true,deletedAt:new Date().toISOString()}):x);audit('delete','book',id,'Deleted book '+b.name);})){bookList();Sheet.closeAll();toast(`“${b.name}” deleted. You can restore it for ${BOOK_DAYS} days.`,'success');openBooks();}}
+ if(commit(s=>{s.settings.books=(s.settings.books||[]).map(x=>x.id===id?Object.assign({},x,{deleted:true,deletedAt:new Date().toISOString()}):x);audit('delete','book',id,'Deleted book '+b.name);})){bookList();Sheet.closeAll();toast(`“${b.name}” moved to the Recycle bin`,'success');openBooks();}}
 function restoreBook(id){if(BOOK)return;const b=(S.settings.books||[]).find(x=>x.id===id);if(!b)return;
- if(commit(s=>{s.settings.books=(s.settings.books||[]).map(x=>{if(x.id!==id)return x;const y=Object.assign({},x);delete y.deleted;delete y.deletedAt;return y;});audit('restore','book',id,'Restored book '+b.name);})){bookList();Sheet.closeAll();toast(`“${b.name}” is back`,'success');openBooks();}}
+ if(commit(s=>{s.settings.books=(s.settings.books||[]).map(x=>{if(x.id!==id)return x;const y=Object.assign({},x);delete y.deleted;delete y.deletedAt;return y;});audit('restore','book',id,'Restored book '+b.name);})){bookList();toast(`“${b.name}” is back in Books`,'success');render();}}
 /* a book deleted on another phone: go back to Personal */
 document.addEventListener('DOMContentLoaded',()=>{setInterval(()=>{if(BOOK&&Session.uid&&!Sync.firstLoad&&!bookList().some(b=>b.id===BOOK)&&allBooks().some(b=>b.id===BOOK&&b.deleted)){toast('This book was deleted. Opening Personal.','info');switchBook('');}},5000);});
 
@@ -75,14 +75,19 @@ const ASK_STOP=new Set(('kitna kitne kitni kya kab kaha kahan kis kisne kisko ka
  'mein me main mai par pe pr per se ka ki ke ko ne hai hain tha thi thay thy hua hui hue huay hoa ho hogya hogaya hoga gaya gaye gayi gya laga lage lagi lagaya lagaye kharch kharcha kharche kharchay kharchy spent spend spending expense expenses '+
  'total kul sab sabse zyada ziada jyada kam mera meri mere mujhe mujhy my i apna apni apne ab tak abhi ye yeh wo woh aur and or on in for of the a an to batao bataen bataein bata btao show tell please plz rs pkr rupay rupees rupe paise paisay paisa '+
  'entries entry hisaab hisab daily roz rozana did do does have has kar kiya kiye ki hy he hn tell me about cheez cheezon chiz chizon raha rahe rahi wala wali wale').split(' '));
-function askNorm(q){return ' '+String(q||'').toLowerCase().replace(/[’'`]/g,'').replace(/[?!.,;:"“”()\[\]{}]/g,' ').replace(/\s+/g,' ').trim()+' ';}
+const ASK_FIX={aj:'aaj',ajj:'aaj',aje:'aaj',mujy:'mujhe',mujhy:'mujhe',muje:'mujhe',mjhe:'mujhe',mujhay:'mujhe',btao:'batao',btaen:'batao',btayen:'batao',batain:'batao',bataen:'batao',bataye:'batao',btain:'batao',
+ kitny:'kitne',kitnay:'kitne',kitni:'kitni',kia:'kya',kiya:'kya',ha:'hai',hy:'hai',hn:'hain',ziada:'zyada',zyda:'zyada',jyada:'zyada',zada:'zyada',ziyada:'zyada',kharchy:'kharche',kharchay:'kharche',kharchey:'kharche',
+ pichly:'pichle',pichlay:'pichle',pichli:'pichle',pichla:'pichle',mahiny:'mahine',mahinay:'mahine',mhine:'mahine',mahena:'mahine',mahiney:'mahine',hafty:'hafte',haftay:'hafte',hafta:'hafte',paisy:'paise',pesy:'paise',pese:'paise',pase:'paise',paisay:'paise',
+ lyna:'lena',lene:'lena',dyna:'dena',dene:'dena',bakaya:'baqaya',baqi:'baqaya',baki:'baqaya',baaqi:'baqaya',rpt:'report',reprt:'report',riport:'report',hisab:'hisaab',hesab:'hisaab',hsab:'hisaab',kal:'kal',kist:'kist',qist:'kist',kisht:'kist',kistain:'kist',installments:'kist',installment:'kist'};
+function askNorm(q){return ' '+String(q||'').toLowerCase().replace(/[’'`]/g,'').replace(/[?!.,;:"“”()\[\]{}]/g,' ').replace(/\s+/g,' ').trim().split(' ').map(w=>ASK_FIX[w]||w).join(' ')+' ';}
 function askPeriod(q,low){const has=re=>re.test(low),t=U.today();
  if(has(/\b(pichle|last|guzre) (hafte|haftay|week)\b/))return {f:U.addDays(t,-13),t:U.addDays(t,-7),l:'last week'};
+ if(has(/\b(is|this) (hafte|week)\b/))return {P:smartParse(low.trim()),f:U.addDays(t,-6),t,l:'this week'};
  if(has(/\b(pichle|last) (7|saat) (din|days)\b/))return {f:U.addDays(t,-6),t,l:'the last 7 days'};
  if(has(/\b(pichle|last) (30|tees) (din|days)\b/))return {f:U.addDays(t,-29),t,l:'the last 30 days'};
  if(has(/\b(ab tak|aaj tak|all time|shuru se|kul milakar|overall)\b/))return {f:'0000-01-01',t,l:'so far'};
- const P=smartParse(q.replace(/[?!.,;:]/g,' '));if(P.from)return {f:P.from,t:P.to,l:P.from===P.to?(P.from===t?'today':U.fmtDate(P.from)):(P.from===t.slice(0,7)+'-01'&&P.to===t?'this month':`${U.fmtShort(P.from)} to ${U.fmtShort(P.to)}`)};
- return {f:t.slice(0,7)+'-01',t,l:'this month',dflt:true};}
+ const P=smartParse(low.trim());if(P.from)return {P,f:P.from,t:P.to,l:P.from===P.to?(P.from===t?'today':U.fmtDate(P.from)):(P.from===t.slice(0,7)+'-01'&&P.to===t?'this month':`${U.fmtShort(P.from)} to ${U.fmtShort(P.to)}`)};
+ return {P,f:t.slice(0,7)+'-01',t,l:'this month',dflt:true};}
 function askWords(low){return low.trim().split(' ').filter(w=>w.length>2&&!ASK_STOP.has(w)&&!/^\d+$/.test(w)&&!/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/.test(w));}
 function askCats(words,kind){const list=kind==='in'?S.categories.income:S.categories.expense,found=new Set(),used=new Set();
  words.forEach(w=>{list.forEach(c=>{const syn=CAT_SYN[c.id]||[],nm=c.name.toLowerCase();if(syn.includes(w)||nm.split(/[\s\/]+/).some(x=>x.length>2&&(x===w||x.startsWith(w)&&w.length>3))){found.add(c.id);used.add(w);}});});return {ids:[...found],used};}
@@ -125,11 +130,17 @@ function askAnswer(q){q=String(q||'').trim();if(!q)return '';const low=askNorm(q
  if(has(/\b(budget|hadd|limit)\b/)&&typeof budgets==='function'){const B=budgets(),mk=mkOf(U.today()),rows=S.categories.expense.filter(c=>B[c.id]).map(c=>({c,lim:B[c.id],sp:spentIn(c.id,mk)}));
   if(!rows.length)return card('No budget set','Set a monthly limit for each kind of spending.','',link('#/budget','Set a budget'));const over=rows.filter(r=>r.sp>r.lim);
   return card(over.length?`${over.length} over budget`:'Within budget',`This month, ${rows.length} limit${rows.length>1?'s':''} set`,kv(rows.map(r=>[esc(r.c.name),`${money(r.sp)} of ${money(r.lim)}`,r.sp>r.lim?'neg':''])),link('#/budget','Open budget'),over.length?'neg':'pos');}
+ // installments due
+ if(has(/\b(kist)\b/)){const lim=U.addDays(U.today(),30),rows=[];loans().filter(l=>isOpen(l)).forEach(l=>(info(l).rows||[]).forEach(r=>{if(r.remaining>0&&r.date<=lim)rows.push({l,r});}));rows.sort((a,b)=>a.r.date<b.r.date?-1:1);
+  if(!rows.length)return card('No installments due','Nothing in the next 30 days','',link('#/loans','Open loans'));
+  return card(`${rows.length} installment${rows.length>1?'s':''} due`,'Next 30 days, late ones included',kv(rows.slice(0,8).map(({l,r})=>[`${esc(counterparty(l))}, ${l.direction==='lent'?'to get':'to pay'}, ${esc(U.fmtShort(r.date))}${r.date<U.today()?' (late)':''}`,money(r.remaining),l.direction==='lent'?'pos':'neg'])),link('#/loans','Open loans'));}
+ // a report for a day, week or month
+ if(has(/\b(report|summary|khulasa|overview|hisaab|tafseel|detail|details|kya hua|kya kya|statement)\b/))return askReport(R,card,kv,link,'');
  // latest entries
  if(has(/\b(aakhri|akhri|aakhari|latest|recent|nayi|new) (\d+ )?(entries|entry|transactions|kharche|kharchay)?\b/)||has(/\blast (\d+ )?(entries|entry|transactions)\b/)){const m=low.match(/\b(\d{1,2})\b/),n=Math.min(20,Math.max(1,m?+m[1]:5)),l=liveT().filter(t=>t.type==='expense'||t.type==='income'||t.type==='transfer').sort((a,b)=>(b.date+(b.createdAt||''))>(a.date+(a.createdAt||''))?1:-1).slice(0,n);
   return card(`Last ${l.length} entr${l.length===1?'y':'ies'}`,'',l.length?`<div class="list">${l.map(txRow).join('')}</div>`:'<p class="quiet">No entries yet.</p>',link('#/history','Open History'));}
- const words=askWords(low),isIn=has(inW)&&!has(spendW),C=askCats(words,isIn?'in':'out'),free=words.filter(w=>!C.used.has(w)&&!/^(zyada|biggest|top|bara|bari|bare|mehnga|largest|average|ausat|count|kitni|entries)$/.test(w));
- const pool=(isIn?IN:E).filter(inR),hit=t=>{if(C.ids.length&&C.ids.includes(t.category))return true;if(!free.length)return !C.ids.length;const txt=[t.note,catName(t),t.reference,t.smsBank].join(' ').toLowerCase();return free.some(w=>txt.includes(w));};
+ const words=askWords(low),isIn=has(inW)&&!has(spendW),C=askCats(words,isIn?'in':'out'),ever=liveT().map(t=>[t.note,catName(t),t.reference,t.smsBank].join(' ').toLowerCase()).join(' | '),free=words.filter(w=>!C.used.has(w)&&!/^(zyada|biggest|top|bara|bari|bare|mehnga|largest|average|ausat|count|kitni|entries|report|batao|mujhe|aaj|kal)$/.test(w)&&ever.includes(w)),amt=t=>(!R.P||!R.P.min||t.amountPaisa>=R.P.min)&&(!R.P||!R.P.max||t.amountPaisa<=R.P.max);
+ const pool=(isIn?IN:E).filter(t=>inR(t)&&amt(t)),hit=t=>{if(C.ids.length&&C.ids.includes(t.category))return true;if(!free.length)return !C.ids.length;const txt=[t.note,catName(t),t.reference,t.smsBank].join(' ').toLowerCase();return free.some(w=>txt.includes(w));};
  // biggest
  if(has(/\b(sab se zyada|sabse zyada|sab se ziada|biggest|top|sab se bara|sab se bari|largest|kis par|kis cheez|kahan zyada|mehnga)\b/)){const l=pool.filter(hit),by={};l.forEach(t=>{const n=catName(t);by[n]=(by[n]||0)+t.amountPaisa;});const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5),big=l.slice().sort((a,b)=>b.amountPaisa-a.amountPaisa)[0];
   if(!top.length)return card(`Nothing ${isIn?'came in':'spent'} ${R.l}`,'');return card(esc(top[0][0]),`${isIn?'Most money came from':'Most spending went on'} this ${R.l==='this month'?'month':'period'}: ${money(top[0][1])}`,kv(top.map(([n,v])=>[esc(n),money(v)]))+(big?`<div class="ak-note2">Biggest single ${isIn?'entry':'expense'}: ${money(big.amountPaisa)}, ${esc(catName(big))}, ${esc(U.fmtShort(big.date))}${big.note?' · '+esc(big.note):''}</div>`:''),link(isIn?'#/income':'#/expenses','See all'));}
@@ -142,9 +153,14 @@ function askAnswer(q){q=String(q||'').trim();if(!q)return '';const low=askNorm(q
   if(!l.length&&(C.ids.length||free.length)){const all=sum((isIn?IN:E).filter(inR));return card('Rs 0',`No ${isIn?'money in':'spending'} found for ${what} ${R.l}.`,kv([[isIn?`All money in ${R.l}`:`All spending ${R.l}`,money(all)]]),'<span class="hint">Tip: check the word, or ask “sab se zyada kharcha kis par”.</span>');}
   const top=!what?(()=>{const by={};l.forEach(t=>{const n=catName(t);by[n]=(by[n]||0)+t.amountPaisa;});return Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,4);})():[];
   return card(money(s),`${isIn?'Money in':'Spent'} ${R.l}${what?' on '+what:''} · ${l.length} entr${l.length===1?'y':'ies'}`,(top.length?kv(top.map(([n,v])=>[esc(n),money(v)])):'')+(what&&l.length?`<div class="list">${l.sort((a,b)=>a.date<b.date?1:-1).slice(0,5).map(txRow).join('')}</div>`:''),link(isIn?'#/income':'#/expenses','See all'),isIn?'pos':'');}
- // not understood: show the month instead of a dead end
- const a=sum(IN.filter(inR)),b=sum(E.filter(inR));
- return card('Here is '+R.l,'I did not fully understand that. Try one of the questions below, or ask in simple words like “petrol kitna”.',kv([['Money in',money(a),'pos'],['Spending',money(b),'neg'],['Saved',(a-b<0?'−':'')+money(Math.abs(a-b))]]));}
+ // not understood: a report for the period instead of a dead end
+ return askReport(R,card,kv,link,'I did not fully understand that, so here is the report. You can also tap a question below.');}
+function askReport(R,card,kv,link,lead){const inR=t=>t.date>=R.f&&t.date<=R.t,L=liveT().filter(inR),sum=a=>a.reduce((s,t)=>s+t.amountPaisa,0),E=L.filter(t=>t.type==='expense'),N=L.filter(t=>t.type==='income');
+ const lt=L.filter(t=>t.loanId),cf=t=>cashFlow(t,getLoan(t.loanId)),got=lt.filter(t=>cf(t)>0),gave=lt.filter(t=>cf(t)<0),mv=L.filter(t=>t.type==='transfer'),a=sum(N),b=sum(E),by={};
+ E.forEach(t=>{const n=catName(t);by[n]=(by[n]||0)+t.amountPaisa;});const top=Object.entries(by).sort((x,y)=>y[1]-x[1]).slice(0,4);
+ const rows=[['Money in',money(a),'pos'],['Spending',money(b),'neg']];if(got.length)rows.push(['Loan money received',money(sum(got)),'pos']);if(gave.length)rows.push(['Loan money given or paid',money(sum(gave)),'neg']);if(mv.length)rows.push(['Moved between accounts',money(sum(mv))]);rows.push(['Saved (in minus spending)',(a-b<0?'−':'')+money(Math.abs(a-b)),a-b<0?'neg':'pos']);
+ const list=L.slice().sort((x,y)=>(y.date+(y.createdAt||''))>(x.date+(x.createdAt||''))?1:-1).slice(0,8);
+ return card('Report: '+esc(R.l),(lead?esc(lead)+' ':'')+`${L.length} entr${L.length===1?'y':'ies'}`,kv(rows)+(top.length?`<div class="ak-note2">Top spending: ${top.map(([n,v])=>esc(n)+' '+money(v)).join(' · ')}</div>`:'')+(list.length?`<div class="list">${list.map(txRow).join('')}</div>`:''),link('#/history','Open History'));}
 function openAsk(){const SR=(window.AndroidBridge&&AndroidBridge.startVoice)||(!window.AndroidBridge&&(window.SpeechRecognition||window.webkitSpeechRecognition));
  const chips=l=>`<div class="ak-chips">${l.map(x=>`<button type="button" class="ak-chip" data-ex="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
  const el=Sheet.open('Ask Mehar Finance',`<form id="akf" class="ak-bar" novalidate><span class="ak-i">${I('search')}</span><input id="ak-q" maxlength="160" placeholder="Ask in your own words" aria-label="Your question" autocomplete="off" enterkeyhint="search">${SR?`<button type="button" class="ak-mic" id="ak-mic" aria-label="Ask by voice">${I('mic')}</button>`:''}<button class="ak-go" aria-label="Ask">${I('search','sm')}</button></form>

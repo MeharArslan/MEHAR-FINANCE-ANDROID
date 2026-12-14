@@ -4,7 +4,7 @@
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const NF=new Intl.NumberFormat('en-PK',{maximumFractionDigits:0});
-const APP_VERSION='2.9.1';
+const APP_VERSION='2.9.2';
 
 /* ============================ 1. UTILITIES ============================ */
 const U={

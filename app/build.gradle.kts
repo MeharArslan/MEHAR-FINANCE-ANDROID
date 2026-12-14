@@ -11,8 +11,8 @@ android {
         applicationId = "com.meharfinance.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "2.9.1"
+        versionCode = 18
+        versionName = "2.9.2"
     }
 
     // The web app in /public is the single source: the website and the APK always match.

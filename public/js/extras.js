@@ -40,7 +40,7 @@ function openSmsEntry(text){
   const ref=f.ref.value.trim(),dup=S.transactions.find(t=>!t.voided&&((ref&&t.reference===ref)||(t.amountPaisa===a.value&&t.date===f.date.value&&t.type===(dir==='in'?'income':'expense'))));
   if(dup&&!q('#se-go').dataset.ok){q('#se-go').dataset.ok=1;q('#se-err').innerHTML=`<div class="note warn">${I('alert')}<div>An entry of ${esc(fmtMoney(dup.amountPaisa))} on ${esc(U.fmtDate(dup.date))} already looks like this one. Tap Save again to add it anyway.</div></div>`;return;}
   const tid=U.uid('tx'),now=new Date().toISOString(),cat=q('#se-cat').value;
-  if(commit(s=>{s.transactions.push({id:tid,type:dir==='in'?'income':'expense',category:cat,amountPaisa:a.value,date:f.date.value,method:ACCT_OF[acct],reference:ref,note:f.note.value.trim(),source:'sms',createdAt:now});audit('create','transaction',tid,`From bank SMS: ${dir==='in'?'money in':'money out'} ${fmtMoney(a.value)}`);})){
+  if(commit(s=>{s.transactions.push({id:tid,type:dir==='in'?'income':'expense',category:cat,amountPaisa:a.value,date:f.date.value,method:ACCT_OF[acct],reference:ref,note:f.note.value.trim(),source:'sms',sms:q('#se-t').value.trim()?[{f:'',v:'sms',t:q('#se-t').value.trim().slice(0,1500),a:now}]:undefined,createdAt:now});audit('create','transaction',tid,`From bank SMS: ${dir==='in'?'money in':'money out'} ${fmtMoney(a.value)}`);})){
    Sheet.close(el);toast('Saved from SMS','success');render();if(dir==='out'){budgetAfter([{type:'expense',category:cat,amountPaisa:a.value,date:f.date.value}]);checkOdd(S.transactions.find(t=>t.id===tid));}}});
 }
 
