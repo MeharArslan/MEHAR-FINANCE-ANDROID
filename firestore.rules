@@ -77,7 +77,12 @@ service cloud.firestore {
         function owns() { return request.auth != null && request.auth.uid == sh().owner; }
         function shareOn() { return sh().get('active', true) == true; }
         function msg(d) {
-          return d.keys().hasOnly(['from', 'text', 'at', 'img', 'voice', 'dur'])
+          return d.keys().hasOnly(['from', 'text', 'at', 'img', 'voice', 'dur', 'kind', 'amt', 'pdate', 'method', 'ref'])
+            && (!('kind' in d) || d.kind in ['pay', 'payok', 'payno'])
+            && (!('amt' in d) || (d.amt is int && d.amt > 0 && d.amt <= 100000000000))
+            && (!('pdate' in d) || (d.pdate is string && d.pdate.size() <= 10))
+            && (!('method' in d) || (d.method is string && d.method.size() <= 30))
+            && (!('ref' in d) || (d.ref is string && d.ref.size() <= 40))
             && d.from in ['owner', 'guest']
             && d.text is string && d.text.size() <= 1000
             && d.at is string && d.at.size() <= 40
@@ -87,7 +92,8 @@ service cloud.firestore {
         }
         allow get, list: if shareOn() || owns();
         allow create: if mid.size() >= 8 && mid.size() <= 40 && msg(request.resource.data)
-          && ((request.resource.data.from == 'guest' && shareOn()) || (request.resource.data.from == 'owner' && owns()));
+          && ((request.resource.data.from == 'guest' && shareOn() && request.resource.data.get('kind', 'pay') == 'pay')
+            || (request.resource.data.from == 'owner' && owns() && request.resource.data.get('kind', 'payok') in ['payok', 'payno']));
         allow update: if false;
         allow delete: if owns();
       }

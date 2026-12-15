@@ -516,6 +516,27 @@ class MainActivity : Activity() {
             else -> "ask"
         }
 
+        /** Reads the text of a bill photo on the phone and hands it back to the page. */
+        @JavascriptInterface
+        fun ocrImage(b64: String) {
+            try {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp == null) {
+                    js("window.MFOcr&&window.MFOcr(null)")
+                    return
+                }
+                val image = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)
+                com.google.mlkit.vision.text.TextRecognition
+                    .getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                    .process(image)
+                    .addOnSuccessListener { r -> js("window.MFOcr&&window.MFOcr(" + JSONObject.quote(r.text) + ")") }
+                    .addOnFailureListener { js("window.MFOcr&&window.MFOcr(null)") }
+            } catch (_: Throwable) {
+                js("window.MFOcr&&window.MFOcr(null)")
+            }
+        }
+
         /** Bank app alerts (UBL Digital, JazzCash...) need notification access, given in phone settings. */
         @JavascriptInterface
         fun notifyReadState(): String = if (BankNotifyListener.enabled(applicationContext)) "on" else "off"

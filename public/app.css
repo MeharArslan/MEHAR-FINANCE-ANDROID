@@ -412,3 +412,18 @@ html,body{max-width:100%;overflow-x:hidden;touch-action:manipulation;-webkit-tex
 .bw-prog{margin-bottom:12px}.bw-prog b{display:block;margin-bottom:6px}.bw-next{margin-bottom:6px}
 .rc-msg{margin:0 0 14px;padding:12px 14px;border:1px solid var(--border);border-radius:16px;background:var(--surface)}
 .rc-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--text-2)}.rc-a{display:flex;gap:8px;margin-top:12px}.rc-a .btn{flex:1}
+
+/* 2.9.5: payment details, payment check, monthly entries, bill scan */
+.pa-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand);flex:none}
+.pa-form{margin-top:6px;padding-top:12px;border-top:1px solid var(--border)}.pa-show{margin-top:14px;cursor:pointer}.pa-show input,.set-row input[type=checkbox]{width:22px;height:22px;accent-color:var(--brand);flex:none}
+.mc.paycard{background:var(--surface);border:1.5px solid var(--warn);color:var(--text);min-width:64%}
+.pc-h{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--warn)}.pc-a{font:750 24px/1.2 var(--display);margin:4px 0 2px;font-variant-numeric:tabular-nums}.pc-s{font-size:13px;color:var(--text-3);margin-bottom:6px}
+.pc-st{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700}.pc-st.payok{background:var(--pos-soft);color:var(--pos)}.pc-st.payno{background:var(--neg-soft);color:var(--neg)}.pc-go{margin-top:8px}
+.mc.payok{background:var(--pos-soft)!important;color:var(--pos)}.mc.payno{background:var(--neg-soft)!important;color:var(--neg)}
+.pyr-top{text-align:center;padding:6px 0 14px}.pyr-top span{display:block;color:var(--text-3);font-size:14px}.pyr-top b{display:block;font:750 34px/1.2 var(--display);margin:4px 0;font-variant-numeric:tabular-nums}.pyr-top small{color:var(--text-3);font-size:13px}
+.pr-img{display:block;max-width:100%;max-height:46vh;margin:0 auto 12px;border-radius:14px;border:1px solid var(--border)}.pr-note{padding:10px 14px;border-radius:12px;background:var(--surface-2);font-size:14.5px;margin-bottom:12px}
+.rem-strip.payq{border-color:var(--warn);background:var(--warn-soft);color:var(--warn);font-weight:650}
+.rc-btns{display:flex;gap:6px}.recur-card .li-ic.out{background:var(--neg-soft);color:var(--neg)}
+.scan-tile{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin:0 0 12px;border-radius:16px;border:1.5px dashed var(--brand);background:var(--brand-soft);color:var(--brand);text-align:left}
+.scan-tile span{flex:1;min-width:0}.scan-tile b{display:block;color:var(--text)}.scan-tile small{display:block;font-size:12.5px;color:var(--text-3)}
+.scan-mini{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;padding:7px 12px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-size:13.5px;font-weight:650}

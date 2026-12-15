@@ -5,7 +5,7 @@
    Edits to different records merge on their own; if the SAME record was changed in two
    places, nothing is overwritten — it is listed as a conflict for the user to decide. */
 const KINDS={p:'people',l:'loans',t:'transactions',r:'reminders',a:'audit'};
-const SYNCED_SETTINGS=['userName','trackExpenses','reminderDays','backupDays','reviewDays','budgets','goals','bigGuard','dailyNudge','books','bills','catRules'];
+const SYNCED_SETTINGS=['userName','trackExpenses','reminderDays','backupDays','reviewDays','budgets','goals','bigGuard','dailyNudge','books','bills','catRules','recur','payAcc','payShow'];
 const Sync={
  uid:null,meta:null,st:'idle',err:'',last:0,_t:null,_retry:null,_since:0,_busy:false,_again:false,_unsub:null,_gen:0,firstLoad:false,
  dev:(()=>{try{let d=localStorage.getItem('meharFinance.deviceId');if(!d){d=U.uid('dev');localStorage.setItem('meharFinance.deviceId',d);}return d;}catch(e){return 'dev';}})(),

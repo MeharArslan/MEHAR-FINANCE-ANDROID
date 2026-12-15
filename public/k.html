@@ -80,6 +80,22 @@ button:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outlin
 .cb.sending{opacity:.75}.cb.failed{background:var(--neg)!important}.retry{border:0;background:transparent;color:#fff;text-decoration:underline;font:inherit;padding:0;cursor:pointer;min-height:0}
 button:disabled{opacity:.7;cursor:default}
 .cb-voice small{white-space:nowrap}
+/* pay */
+.pay-card .acc{border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.acc-t{font-size:13px;color:var(--mute);margin-bottom:4px}.acc-n{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:0;background:#EEF1F8;border-radius:12px;padding:10px 12px;font:700 18px Hanken,sans-serif;letter-spacing:.02em;color:var(--ink);cursor:pointer;min-height:0;text-align:left}
+.acc-n .cp{font-size:12.5px;font-weight:700;color:var(--navy2);flex:none}
+.qr-b{border:0;background:none;color:var(--navy2);font:600 13.5px Hanken,sans-serif;padding:8px 0 0;cursor:pointer;min-height:0}[lang=ur] .qr-b{font-family:Nastaliq,serif;font-size:15px}
+.qr{display:grid;place-items:center;padding:10px 0 4px}.qr svg{width:180px;height:180px}.qr[hidden]{display:none}
+.paid-b{width:100%;margin-top:6px}
+.fl{display:block;margin:0 0 12px}.fl>span{display:block;font-size:13.5px;font-weight:700;color:var(--ink2);margin-bottom:6px}.fl small{display:block;font-size:12.5px;color:var(--mute);margin-top:4px}
+.fl input,.fl select{width:100%;font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;color:var(--ink)}.fl textarea{min-height:70px;margin:0}
+.shot-b{display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px dashed #B9C2DE;border-radius:12px;padding:14px;color:var(--navy2);font-weight:700;cursor:pointer}
+.shot-p{display:block;max-width:100%;max-height:220px;border-radius:12px;margin-top:8px}.shot-p[hidden]{display:none}
+.perr{color:var(--neg);font-size:14px;margin:0 0 10px}.perr[hidden]{display:none}
+.btns.two{grid-template-columns:1fr 1.4fr}
+.cb.pay{min-width:62%}.pay-h{font-weight:700;margin-bottom:4px}.pay-st{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;background:rgba(255,255,255,.18)}
+.pay-st.ok{background:#1E9E8A}.pay-st.no{background:var(--neg)}
+.cb.payok{background:var(--pos-s)!important;color:#0B5E4E}.cb.payno{background:var(--neg-s)!important;color:#8C1B33}
 @keyframes bl{50%{opacity:.25}}
 .zoom{position:fixed;inset:0;background:rgba(10,14,40,.92);display:grid;place-items:center;z-index:9;padding:16px;cursor:zoom-out}.zoom img{max-width:100%;max-height:100%;border-radius:10px}
 </style>
@@ -88,6 +104,7 @@ button:disabled{opacity:.7;cursor:default}
 <header><div class="w bar"><svg viewBox="-27 -27 54 54" aria-hidden="true"><path d="M0 -25L7.3 -17.6L17.7 -17.7L17.6 -7.3L25 0L17.6 7.3L17.7 17.7L7.3 17.6L0 25L-7.3 17.6L-17.7 17.7L-17.6 7.3L-25 0L-17.6 -7.3L-17.7 -17.7L-7.3 -17.6Z" fill="#F4B53F"/><circle r="14" fill="#16215F"/><text y="6" text-anchor="middle" font-size="17" font-weight="700" fill="#F4B53F" font-family="Arial">M</text></svg><div class="brand"><b id="hb">Loan statement</b><span id="hs">Shared from Mehar Finance</span></div>
 <div class="lang" role="group" aria-label="Language"><button type="button" data-l="en" aria-pressed="true">English</button><button type="button" class="ur" data-l="ur" aria-pressed="false" lang="ur">اردو</button></div></div></header>
 <main id="m"><div class="card err">Opening the statement…</div></main>
+<script src="/js/qr.js"></script>
 <script src="/js/k.js"></script>
 </body>
 </html>

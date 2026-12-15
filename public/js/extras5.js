@@ -54,9 +54,9 @@ async function ownerFetch(url,opt){opt=opt||{};const u=MFCloud.user();if(!u)thro
 const fsStr=v=>({stringValue:String(v)});
 const byAt=(a,b)=>a.at<b.at?-1:a.at>b.at?1:0;
 function msgDoc(d){const f=d.fields||{},g=k=>f[k]?(f[k].stringValue!=null?f[k].stringValue:f[k].integerValue!=null?+f[k].integerValue:''):'';
- return {id:d.name.split('/').pop(),from:g('from'),text:g('text')||'',at:g('at')||'',img:g('img')||'',voice:g('voice')||'',dur:+g('dur')||0};}
+ return {id:d.name.split('/').pop(),from:g('from'),text:g('text')||'',at:g('at')||'',img:g('img')||'',voice:g('voice')||'',dur:+g('dur')||0,kind:g('kind')||'',amt:+g('amt')||0,pdate:g('pdate')||'',method:g('method')||'',ref:g('ref')||''};}
 /* only "who" and "when" of every message; small and quick */
-async function msgList(tok){const j=await ownerFetch(MSG_URL(tok)+'?pageSize=300&mask.fieldPaths=from&mask.fieldPaths=at');return ((j&&j.documents)||[]).map(msgDoc).sort(byAt);}
+async function msgList(tok){const j=await ownerFetch(MSG_URL(tok)+'?pageSize=300&mask.fieldPaths=from&mask.fieldPaths=at&mask.fieldPaths=kind&mask.fieldPaths=ref&mask.fieldPaths=amt&mask.fieldPaths=method');return ((j&&j.documents)||[]).map(msgDoc).sort(byAt);}
 /* full messages are fetched once each and kept */
 const MC={};
 async function msgSync(tok){const light=await msgList(tok),c=MC[tok]||(MC[tok]={}),ids=new Set(light.map(m=>m.id));
@@ -65,9 +65,10 @@ async function msgSync(tok){const light=await msgList(tok),c=MC[tok]||(MC[tok]={
 const newMsgId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 async function msgPost(tok,m){const fields={from:fsStr('owner'),text:fsStr((m.text||'').slice(0,1000)),at:fsStr(m.at)};
  if(m.img)fields.img=fsStr(m.img);if(m.voice){fields.voice=fsStr(m.voice);fields.dur={integerValue:String(Math.min(120,m.dur|0))};}
+ if(m.kind){fields.kind=fsStr(m.kind);if(m.ref)fields.ref=fsStr(m.ref);if(m.amt)fields.amt={integerValue:String(m.amt)};}
  await ownerFetch(MSG_URL(tok)+'?documentId='+m.id,{method:'POST',body:JSON.stringify({fields})});}
 async function shareActive(tok,on){await ownerFetch(SHARE_API+tok+'?updateMask.fieldPaths=active',{method:'PATCH',body:JSON.stringify({fields:{active:{booleanValue:on}}})});}
-function shrinkImage(file,max){max=max||430000;return new Promise((res,rej)=>{const fr=new FileReader();fr.onerror=()=>rej(new Error('Could not read the picture'));fr.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('This file is not a picture'));
+function chatImage(file,max){max=max||430000;return new Promise((res,rej)=>{const fr=new FileReader();fr.onerror=()=>rej(new Error('Could not read the picture'));fr.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('This file is not a picture'));
  im.onload=()=>{const w=im.naturalWidth,h=im.naturalHeight,draw=(side,q)=>{const k=Math.min(1,side/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q);};
   let side=1280,q=.74,d=draw(side,q);while(d.length>max&&side>360){side=Math.round(side*.8);q=Math.max(.5,q-.05);d=draw(side,q);}d.length>max?rej(new Error('The picture is too big')):res(d);};im.src=fr.result;};fr.readAsDataURL(file);});}
 const VoiceRec={r:null,
@@ -79,6 +80,7 @@ const VoiceRec={r:null,
  stop(){if(this.r&&this.r.state!=='inactive')this.r.stop();},cancel(){this.cancelled=true;this.stop();}};
 const mmss=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 function bubble(m,mine,sys){if(sys)return `<div class="mc-sys">${m}</div>`;
+ if(typeof payBubble==='function'&&m.kind){const h=payBubble(m);if(h)return h;}
  const st=m.state==='sending'?`<span class="mc-st">${I('clock','sm')}Sending…</span>`:m.state==='failed'?`<button class="mc-st fail" data-retry="${esc(m.id)}">${I('alert','sm')}Not sent. Tap to try again</button>`:mine?`<span class="mc-st ok">${I('check','sm')}</span>`:'';
  return `<div class="mc ${mine?'mine':'theirs'}${m.state?' '+m.state:''}">${m.img?`<img class="mc-img" src="${esc(m.img)}" alt="Picture" data-mcimg>`:''}${m.voice?`<div class="mc-voice"><audio controls preload="metadata" src="${esc(m.voice)}"></audio>${m.dur?`<small>${mmss(m.dur)}</small>`:''}</div>`:''}${m.text?`<div class="mc-t" dir="auto">${esc(m.text).replace(/\n/g,'<br>')}</div>`:''}<div class="mc-at">${esc(U.fmtDT(m.at))}${st}</div></div>`;}
 function chatThread(l,msgs){const a=ACK[l.id],who=esc(counterparty(l)),since=(l.share&&l.share.at)||'',items=msgs.map(m=>({at:m.at,html:bubble(m,m.from==='owner')+promiseChip(m)}));
@@ -122,7 +124,7 @@ function openChat(id){const l=getLoan(id);if(!l||!l.share)return;const tok=l.sha
  const make=x=>Object.assign({id:newMsgId(),from:'owner',at:new Date().toISOString(),text:''},x);
  el.querySelector('#chf').addEventListener('submit',e=>{e.preventDefault();const t=ta.value.trim();if(!t)return;ta.value='';grow();send(make({text:t}));ta.focus();});
  el.querySelector('#ch-img').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;const bid=Busy.show('Preparing the picture…');
-  try{const img=await shrinkImage(f),t=ta.value.trim();ta.value='';grow();Busy.hide(bid);send(make({img,text:t}));}catch(er){Busy.hide(bid);toast(er.message,'error');}});
+  try{const img=await chatImage(f),t=ta.value.trim();ta.value='';grow();Busy.hide(bid);send(make({img,text:t}));}catch(er){Busy.hide(bid);toast(er.message,'error');}});
  const rec=el.querySelector('#ch-rec'),bar=el.querySelector('#chf');
  el.querySelector('#ch-mic').addEventListener('click',async()=>{if(!(navigator.mediaDevices&&window.MediaRecorder)){toast('Voice messages do not work on this phone','error');return;}
   const bid=Busy.show('Starting the microphone…');

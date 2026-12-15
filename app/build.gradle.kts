@@ -11,8 +11,8 @@ android {
         applicationId = "com.meharfinance.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.9.4"
+        versionCode = 21
+        versionName = "2.9.5"
     }
 
     // The web app in /public is the single source: the website and the APK always match.
@@ -41,4 +41,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    // Reads text from a bill photo on the phone (the model comes through Google Play services).
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 }
