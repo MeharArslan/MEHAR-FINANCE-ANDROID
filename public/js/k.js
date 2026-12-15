@@ -40,7 +40,11 @@
  const fail=k=>{err=k;doc=null;draw();};
  if(tok.length<20){setLang(L);fail('eLink');return;}
  async function load(){try{const r=await fetch(API+tok,{cache:'no-store'});if(r.status===404||r.status===403){fail('eStop');return;}if(!r.ok)throw 0;
-  const j=await r.json(),f=j.fields||{};doc={d:JSON.parse(f.data.stringValue),ack:f.ack?f.ack.booleanValue:null,ackAt:f.ackAt?f.ackAt.stringValue:'',ackNote:f.ackNote?f.ackNote.stringValue:''};err='';draw();}catch(e){fail('eNet');}}
+  const j=await r.json(),f=j.fields||{};doc={d:JSON.parse(f.data.stringValue),ack:f.ack?f.ack.booleanValue:null,ackAt:f.ackAt?f.ackAt.stringValue:'',ackNote:f.ackNote?f.ackNote.stringValue:''};err='';draw();seen(f);}catch(e){fail('eNet');}}
+ /* tells the owner the statement was opened (once per half hour on this phone) */
+ async function seen(f){try{const k='mf.k.seen.'+tok,last=+localStorage.getItem(k)||0;if(Date.now()-last<30*60e3)return;localStorage.setItem(k,String(Date.now()));
+  const at=new Date().toISOString(),views=(f.views?+f.views.integerValue:0)+1,fields={seenAt:{stringValue:at},views:{integerValue:String(views)}},mask=['seenAt','views'];if(!f.firstSeen){fields.firstSeen={stringValue:at};mask.push('firstSeen');}
+  await fetch(API+tok+'?'+mask.map(x=>'updateMask.fieldPaths='+x).join('&'),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields})});}catch(e){}}
  function rowLabel(r,g,tk){const f=r.k&&t().row[r.k];if(f)return f(nm(g),nm(tk));return esc(r.t);}
  function draw(){if(err){m.innerHTML=`<div class="card err">${esc(t()[err])}</div>`;return;}if(!doc){m.innerHTML=`<div class="card err"><span class="spin"></span> ${esc(t().loading)}</div>`;return;}
   const d=doc.d,lent=d.dir==='lent',done=d.owed<=0,G=lent?d.owner:d.who,TK=lent?d.who:d.owner;document.title=t().title+' · '+d.owner+' / '+d.who;

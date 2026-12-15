@@ -47,7 +47,7 @@ service cloud.firestore {
     // and only mark it as confirmed or not. Only the owner can write the statement.
     match /shares/{token} {
       function shape(d) {
-        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote', 'active'])
+        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote', 'active', 'seenAt', 'firstSeen', 'views'])
           && d.owner is string && d.data is string && d.data.size() <= 200000
           && (!('active' in d) || d.active is bool);
       }
@@ -62,7 +62,13 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt', 'ackNote'])
           && request.resource.data.ack is bool
           && request.resource.data.ackAt is string && request.resource.data.ackAt.size() <= 40
-          && request.resource.data.ackNote is string && request.resource.data.ackNote.size() <= 300);
+          && request.resource.data.ackNote is string && request.resource.data.ackNote.size() <= 300)
+        // "seen" marks: the visitor can only add one view at a time
+        || (live()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt', 'firstSeen', 'views'])
+          && request.resource.data.seenAt is string && request.resource.data.seenAt.size() <= 40
+          && request.resource.data.get('firstSeen', '') is string && request.resource.data.get('firstSeen', '').size() <= 40
+          && request.resource.data.views is int && request.resource.data.views == resource.data.get('views', 0) + 1);
       allow delete: if isOwner();
 
       // Messages between the owner and the person the statement is shared with.

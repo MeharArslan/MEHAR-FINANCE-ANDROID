@@ -81,7 +81,7 @@ const mmss=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 function bubble(m,mine,sys){if(sys)return `<div class="mc-sys">${m}</div>`;
  const st=m.state==='sending'?`<span class="mc-st">${I('clock','sm')}Sending…</span>`:m.state==='failed'?`<button class="mc-st fail" data-retry="${esc(m.id)}">${I('alert','sm')}Not sent. Tap to try again</button>`:mine?`<span class="mc-st ok">${I('check','sm')}</span>`:'';
  return `<div class="mc ${mine?'mine':'theirs'}${m.state?' '+m.state:''}">${m.img?`<img class="mc-img" src="${esc(m.img)}" alt="Picture" data-mcimg>`:''}${m.voice?`<div class="mc-voice"><audio controls preload="metadata" src="${esc(m.voice)}"></audio>${m.dur?`<small>${mmss(m.dur)}</small>`:''}</div>`:''}${m.text?`<div class="mc-t" dir="auto">${esc(m.text).replace(/\n/g,'<br>')}</div>`:''}<div class="mc-at">${esc(U.fmtDT(m.at))}${st}</div></div>`;}
-function chatThread(l,msgs){const a=ACK[l.id],who=esc(counterparty(l)),since=(l.share&&l.share.at)||'',items=msgs.map(m=>({at:m.at,html:bubble(m,m.from==='owner')}));
+function chatThread(l,msgs){const a=ACK[l.id],who=esc(counterparty(l)),since=(l.share&&l.share.at)||'',items=msgs.map(m=>({at:m.at,html:bubble(m,m.from==='owner')+promiseChip(m)}));
  if(a&&a.at&&a.at>=since&&a.ack===false&&a.note&&!msgs.some(m=>m.from==='guest'&&m.text===a.note))items.push({at:a.at,html:bubble({text:a.note,at:a.at},false)});
  if(a&&a.at&&a.at>=since)items.push({at:a.at,html:bubble(a.ack?`${who} confirmed the hisaab · ${esc(U.fmtDT(a.at))}`:`${who} said something is wrong · ${esc(U.fmtDT(a.at))}`,false,true)});
  if(l.share&&l.share.stoppedAt)items.push({at:l.share.stoppedAt,html:bubble(`You stopped the link · ${esc(U.fmtDT(l.share.stoppedAt))}`,false,true)});
@@ -89,13 +89,13 @@ function chatThread(l,msgs){const a=ACK[l.id],who=esc(counterparty(l)),since=(l.
 const CHAT={};const seenKey=t=>'mf.chatseen.'+t;
 function chatUnread(l){const c=CHAT[l.id];if(!c||!l.share)return 0;let seen='';try{seen=localStorage.getItem(seenKey(l.share.tok))||'';}catch(e){}return c.msgs.filter(m=>m.from==='guest'&&m.at>seen).length;}
 const ChatPoll={busy:false,async run(){if(this.busy||!Session.uid||BOOK||!navigator.onLine||document.hidden)return;this.busy=true;
- try{for(const l of loans().filter(x=>x.share&&x.share.tok)){try{const before=chatUnread(l),msgs=await msgList(l.share.tok);CHAT[l.id]={msgs};const n=chatUnread(l);
+ try{for(const l of loans().filter(x=>x.share&&x.share.tok)){try{const before=chatUnread(l),msgs=await msgList(l.share.tok);CHAT[l.id]={msgs};await shareAck(l,true);await promiseScan(l);const n=chatUnread(l);
    if(n>before&&n>0&&!document.querySelector('.chat-sheet'))toast(`${counterparty(l)} sent ${n>1?n+' new messages':'a new message'} about the hisaab`,'info');}catch(e){}}}finally{this.busy=false;}if(typeof softRender==='function'&&!Sheet.stack.length)softRender();}};
 document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>ChatPoll.run(),5000);setInterval(()=>ChatPoll.run(),60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>ChatPoll.run(),1500);});});
 
 shareStrip=function(l){if(!l.share)return '';const a=ACK[l.id];if(!a&&!l.share.stopped)shareAck(l);const n=chatUnread(l),who=esc(counterparty(l)),fresh=a&&a.at&&a.at>=(l.share.at||'');
  const s=n?`${n} new message${n>1?'s':''} from ${who}`:l.share.stopped?'Link stopped. Chat history is kept.':!fresh||a.ack==null?'Shared. Waiting for them to confirm.':a.ack?`${who} confirmed this hisaab, ${esc(U.fmtDT(a.at))}`:`${who} says something is wrong: “${esc(a.note)}”`;
- return `<button class="rem-strip share ${n?'new':fresh&&a.ack===true?'ok':fresh&&a.ack===false?'late':''}" data-act="loan-chat" data-id="${esc(l.id)}">${I(n?'msg':fresh&&a.ack===true?'check':'share','sm')}<span>${s}</span>${n?`<em class="mc-badge">${n}</em>`:''}${I('chevR','sm')}</button>`;};
+ return `<button class="rem-strip share ${n?'new':fresh&&a.ack===true?'ok':fresh&&a.ack===false?'late':''}" data-act="loan-chat" data-id="${esc(l.id)}">${I(n?'msg':fresh&&a.ack===true?'check':'share','sm')}<span class="rs-m">${s}${l.share.stopped?'':`<small class="rs-seen ${a&&a.seenAt?'yes':''}">${esc(seenText(l))}</small>`}</span>${n?`<em class="mc-badge">${n}</em>`:''}${I('chevR','sm')}</button>`;};
 sharePush=(function(orig){return function(l){if(!l.share||l.share.stopped)return Promise.resolve();return orig(l);};})(sharePush);
 
 function openChat(id){const l=getLoan(id);if(!l||!l.share)return;const tok=l.share.tok,who=counterparty(l);let timer=null,first=true;const c=MC[tok]||(MC[tok]={});
@@ -143,15 +143,15 @@ openShare=async function(id){const l=getLoan(id);if(!l)return;const p=l.personId
    catch(e){commit(s=>{delete s.loans.find(x=>x.id===id).share;});toast((e.message||'Could not make the link')+'. Check the internet and try again.','error');return false;}});if(!ok)return;toast('Link ready','success');}
  else if(l.share.stopped){const r=await confirmBox({title:'Share again?',body:`The same link starts working again, with the chat so far. ${esc(counterparty(l))} can see the hisaab and reply.`,ok:'Share again'});if(!r)return;
   const ok=await busy('Turning the link back on…',async()=>{try{await shareActive(l.share.tok,true);commit(s=>{const L=s.loans.find(x=>x.id===id);L.share=Object.assign({},L.share,{h:''});delete L.share.stopped;delete L.share.stoppedAt;audit('update','share',id,'Shared hisaab link again for '+l.title);});await sharePush(getLoan(id));return true;}catch(e){toast(e.message,'error');return false;}});if(!ok)return;toast('The link works again','success');}
- const L=getLoan(id),url=SHARE_URL(L.share.tok),n=chatUnread(L),msg=`Assalam o Alaikum ${counterparty(L)},\nHamare len-den ka hisaab is link par hai (English aur Urdu dono mein): ${url}\nDekh kar tasdeeq kar dein. Koi baat ho to wahin message, tasveer ya voice bhej dein. Shukriya.`;
- const el=Sheet.open('Hisaab link',`<p class="lead">Send this link only to ${esc(counterparty(L))}. Whoever has it can see this loan’s hisaab and write to you. It updates by itself when you add entries.</p><div class="link-box"><code>${esc(url)}</code></div>
- <div class="slip-acts"><button class="btn wa" data-s="wa">${I('phone','sm')}WhatsApp</button><button class="btn secondary" data-s="copy">${I('file','sm')}Copy link</button></div>
+ const L=getLoan(id),url=SHARE_URL(L.share.tok),n=chatUnread(L),msg=shareMsg(L,url);
+ const el=Sheet.open('Hisaab link',`<p class="lead">Send this link only to ${esc(counterparty(L))}. Whoever has it can see this loan’s hisaab and write to you. It updates by itself when you add entries.</p><div class="link-box"><code>${esc(url)}</code></div><div class="seen-line">${I('eye','sm')}<span>${esc(seenText(L))}</span></div><details class="msg-prev"><summary>See the WhatsApp message</summary><pre>${esc(msg)}</pre></details>
+ <div class="slip-acts"><button class="btn wa" data-s="wa">${I('phone','sm')}WhatsApp</button><button class="btn secondary" data-s="copy">${I('file','sm')}Copy message</button></div>
  <button class="btn primary block" data-s="chat" style="margin-bottom:10px">${I('msg','sm')}Open chat${n?` (${n} new)`:''}</button>
  <div class="ls-more"><button class="ls-row" data-s="stop">${I('x','sm')}<span><b>Stop sharing</b><small>The link stops working. The chat stays in the app.</small></span></button>
  <button class="ls-row danger" data-s="del">${I('trash','sm')}<span><b>Delete link and chat</b><small>Every message, picture and voice note is removed for good.</small></span></button></div>`);
  el.querySelectorAll('[data-s]').forEach(b=>b.addEventListener('click',async()=>{const s=b.dataset.s,tok=L.share.tok;
-  if(s==='wa')openExt(p&&p.phone?waLink(Contacts.clean(p.phone),msg):'https://wa.me/?text='+encodeURIComponent(msg));
-  else if(s==='copy'){try{await navigator.clipboard.writeText(url);toast('Link copied','success');}catch(e){toast('Could not copy','error');}}
+  if(s==='wa'){markSent(id);openExt(p&&p.phone?waLink(Contacts.clean(p.phone),msg):'https://wa.me/?text='+encodeURIComponent(msg));}
+  else if(s==='copy'){try{await navigator.clipboard.writeText(msg);markSent(id);toast('Message with link copied','success');}catch(e){toast('Could not copy','error');}}
   else if(s==='chat'){Sheet.close(el);openChat(id);}
   else if(s==='stop'){const r=await confirmBox({title:'Stop sharing?',body:'The link stops working straight away. The messages stay here in the app, and you can share again later.',ok:'Stop sharing',danger:true});if(!r)return;
    const ok=await busy('Stopping the link…',async()=>{try{await shareActive(tok,false);return true;}catch(e){toast(e.message,'error');return false;}});if(!ok)return;
