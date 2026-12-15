@@ -74,6 +74,12 @@ button:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outlin
 .ch-rec{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:var(--neg-s);color:#8C1B33}.ch-rec .dot{width:10px;height:10px;border-radius:50%;background:var(--neg);animation:bl 1s infinite}
 .ch-rec span:nth-of-type(2){flex:1}.ch-rec button{min-height:36px;border-radius:11px;border:1.5px solid #E7B6C1;background:#fff;color:var(--neg);font:700 14px Hanken,sans-serif;padding:0 12px;cursor:pointer}.ch-rec button.go{background:var(--navy);color:#fff;border-color:var(--navy)}
 /* */.ch-rec[hidden],.ch-bar[hidden]{display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite;vertical-align:-3px;opacity:.8}
+.wait{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px;margin:0 0 8px}.wait[hidden]{display:none}
+.cb.sending{opacity:.75}.cb.failed{background:var(--neg)!important}.retry{border:0;background:transparent;color:#fff;text-decoration:underline;font:inherit;padding:0;cursor:pointer;min-height:0}
+button:disabled{opacity:.7;cursor:default}
+.cb-voice small{white-space:nowrap}
 @keyframes bl{50%{opacity:.25}}
 .zoom{position:fixed;inset:0;background:rgba(10,14,40,.92);display:grid;place-items:center;z-index:9;padding:16px;cursor:zoom-out}.zoom img{max-width:100%;max-height:100%;border-radius:10px}
 </style>

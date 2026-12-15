@@ -1,5 +1,5 @@
 /* Keeps the app shell available offline. Pages and scripts: network first, saved copy as fallback. */
-const CACHE='mf-2.9.2';
+const CACHE='mf-2.9.3';
 const SHELL=['/','/app.css','/js/cloud.js','/js/core.js','/js/sync.js','/js/auth.js','/js/views.js','/js/forms.js','/js/features.js','/js/auto.js','/js/statement.js','/js/collect.js','/js/slip.js','/js/extras.js','/js/extras2.js','/js/extras3.js','/js/extras4.js','/js/extras5.js','/k.html','/js/k.js','/js/data.js','/js/main.js','/fonts/hanken.woff2','/fonts/bricolage.woff2','/icons/icon.svg','/manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));});
