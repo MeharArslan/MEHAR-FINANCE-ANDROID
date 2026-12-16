@@ -439,3 +439,16 @@ html,body{max-width:100%;overflow-x:hidden;touch-action:manipulation;-webkit-tex
 .bp-row{display:flex;align-items:center;gap:12px;width:100%;padding:9px 8px;border-radius:12px;text-align:left;color:var(--brand)}.bp-row:active,.bp-row.on{background:var(--brand-soft)}
 .bp-row .bp-n{flex:1;min-width:0;color:var(--text);font-size:15px}.bp-row.other .bp-n{color:var(--brand);font-weight:650}
 .pa-hint{display:block;font-size:12.5px;color:var(--text-3);margin-top:4px}.pa-hint:empty{display:none}
+
+/* 2.9.7: accounts list, badges, bank QR */
+.bb-badge{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none;color:#fff;font:800 13px var(--display);letter-spacing:.03em}.bb-badge.big{width:48px;height:48px;font-size:16px}
+.pa-list{display:grid;gap:8px;margin:12px 0}
+.pa-row{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:14px;background:var(--surface);text-align:left;color:var(--text-3)}.pa-row.off{opacity:.6}
+.pa-row .bw-m small{display:block;font-size:12.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pa-flags{color:var(--text-3)}
+.pa-main{font-style:normal;font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--brand);color:var(--brand-ink);margin-left:6px;vertical-align:2px}
+.pa-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px 0;color:var(--text-3)}
+.pa-chips{display:flex;flex-wrap:wrap;gap:6px;margin:-6px 0 12px}
+.pa-qradd{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1.5px dashed var(--border-strong);border-radius:14px;cursor:pointer;color:var(--brand)}
+.pa-qradd span{flex:1}.pa-qradd b{display:block;color:var(--text)}.pa-qradd small{display:block;font-size:12.5px;color:var(--text-3);line-height:1.45;margin-top:2px}
+.pa-qr{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:14px}.pa-qr-img{width:92px;height:92px;background:#fff;border-radius:8px;padding:4px;flex:none}.pa-qr-img svg{width:100%;height:100%}
+.pa-qr b{display:block}.pa-qr small{display:block;font-size:12.5px;color:var(--text-3)}

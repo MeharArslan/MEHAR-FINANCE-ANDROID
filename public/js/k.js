@@ -16,7 +16,7 @@
    eLink:'This link is incomplete. Ask the sender for the link again.',eStop:'This statement is no longer shared. Please contact the sender.',eNet:'The statement could not open. Check the internet and reload the page.',eSend:'Your reply could not be sent. Check the internet and try again.',
    chatH:'Messages',chatSub:o=>`Write to ${o} about this statement. You can also send a picture or a voice message.`,empty:'No messages yet.',ph2:'Write a message',rec:'Recording…',cancel:'Cancel',sendV:'Send',
    eImg:'This picture could not be sent. Try a smaller one.',
-   payH:'How to pay',paySub:o=>`Send the payment to any of these accounts of ${o}. Tap a number to copy it.`,copy:'Copy',copied:'Copied',qr:'Show QR code',hideQr:'Hide QR code',
+   payH:'How to pay',paySub:o=>`Pay ${o} in any one of these accounts. Tap an account to see the number.`,copy:'Copy',copied:'Copied',qr:'Show QR to scan in your bank app',hideQr:'Hide QR code',qrHint:'Open your bank or wallet app, tap Scan QR and point it here. Or take a screenshot and scan it from the gallery.',
    paidBtn:'I have paid',paidH:'Tell us about your payment',amt:'Amount (Rs)',pdate:'Date of payment',how:'Paid by',shot:'Screenshot of the payment',shotAdd:'Add screenshot',shotHint:'A screenshot helps the payment get confirmed quickly.',
    noteL:'Note (optional)',sendPay:'Send for confirmation',cancelP:'Cancel',eAmt:'Enter the amount you paid',paySent:'Payment details sent. You will see here when it is confirmed.',
    payMsg:(a,m,d)=>`Payment sent: ${a} by ${m} on ${d}`,pending:'Waiting for confirmation',confirmed:'Confirmed and added to the hisaab',rejected:'Not confirmed',
@@ -32,7 +32,7 @@
    eLink:'یہ لنک مکمل نہیں۔ بھیجنے والے سے دوبارہ لنک مانگیں۔',eStop:'یہ حساب اب شیئر نہیں ہو رہا۔ بھیجنے والے سے رابطہ کریں۔',eNet:'حساب نہیں کھل سکا۔ انٹرنیٹ چیک کر کے صفحہ دوبارہ کھولیں۔',eSend:'جواب نہیں بھیجا جا سکا۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔',
    chatH:'پیغامات',chatSub:o=>`اس حساب کے بارے میں ${o} کو لکھیں۔ تصویر یا آواز کا پیغام بھی بھیج سکتے ہیں۔`,empty:'ابھی کوئی پیغام نہیں۔',ph2:'پیغام لکھیں',rec:'ریکارڈنگ…',cancel:'منسوخ',sendV:'بھیجیں',
    eImg:'یہ تصویر نہیں بھیجی جا سکی۔ چھوٹی تصویر بھیجیں۔',
-   payH:'ادائیگی کا طریقہ',paySub:o=>`رقم ${o} کے ان میں سے کسی بھی اکاؤنٹ میں بھیجیں۔ نمبر کاپی کرنے کے لیے دبائیں۔`,copy:'کاپی',copied:'کاپی ہو گیا',qr:'کیو آر کوڈ دکھائیں',hideQr:'کیو آر کوڈ چھپائیں',
+   payH:'ادائیگی کا طریقہ',paySub:o=>`رقم ${o} کے کسی ایک اکاؤنٹ میں بھیجیں۔ نمبر دیکھنے کے لیے اکاؤنٹ پر دبائیں۔`,copy:'کاپی',copied:'کاپی ہو گیا',qr:'بینک ایپ سے اسکین کے لیے کیو آر دکھائیں',hideQr:'کیو آر کوڈ چھپائیں',qrHint:'اپنی بینک یا والیٹ ایپ کھولیں، اسکین کیو آر دبائیں اور یہاں رکھیں۔ یا اسکرین شاٹ لے کر گیلری سے اسکین کریں۔',
    paidBtn:'میں نے ادائیگی کر دی',paidH:'اپنی ادائیگی کی تفصیل بتائیں',amt:'رقم (روپے)',pdate:'ادائیگی کی تاریخ',how:'کس ذریعے سے',shot:'ادائیگی کا اسکرین شاٹ',shotAdd:'اسکرین شاٹ لگائیں',shotHint:'اسکرین شاٹ سے ادائیگی جلدی تصدیق ہو جاتی ہے۔',
    noteL:'نوٹ (اختیاری)',sendPay:'تصدیق کے لیے بھیجیں',cancelP:'منسوخ',eAmt:'ادا کی گئی رقم لکھیں',paySent:'ادائیگی کی تفصیل بھیج دی گئی۔ تصدیق ہونے پر یہاں نظر آئے گا۔',
    payMsg:(a,m,d)=>`ادائیگی بھیجی: ${a}، ${m} سے، ${d}`,pending:'تصدیق کا انتظار',confirmed:'تصدیق ہو گئی اور حساب میں شامل',rejected:'تصدیق نہیں ہوئی',
@@ -82,13 +82,22 @@
   catch(e){alert(t().eSend);return false;}}
 
  /* ---- how to pay, and "I have paid" ---- */
+ const BADGE_C=['#1F7A5C','#B3264C','#2C4BB4','#8A5A00','#6B3FA0','#0E7490','#9A3412','#3F6212','#BE185D','#334155'];
+ const initials=n=>String(n).replace(/\(.*?\)/g,'').split(/\s+/).filter(w=>/^[A-Za-z]/.test(w)&&!/^(of|and|the|by|&)$/i.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'B';
+ const badge=(n,k)=>{let h=0;for(const ch of String(n))h=(h*31+ch.charCodeAt(0))>>>0;return `<span class="bdg" style="background:${k==='raast'?'#8A5A00':BADGE_C[h%BADGE_C.length]}">${esc(initials(n))}</span>`;};
+ const last4=a=>{const c=String(a).replace(/\s+/g,'');return '•• '+c.slice(-4);};
+ let openAcc=0;
  function payHTML(){const d=doc.d,P=(d.pay||[]).filter(x=>x&&x.a);if(d.dir!=='lent'||d.owed<=0)return '';
-  return `<section class="card pay-card"><h2>${esc(t().payH)}</h2>${P.length?`<p class="sub">${t().paySub(nm(d.owner))}</p>${P.map((x,i)=>`<div class="acc"><div class="acc-t"><bdi>${esc(x.b||t().T[x.t]||x.t)}</bdi>${x.n?` · <bdi>${esc(x.n)}</bdi>`:''}</div><button type="button" class="acc-n num" data-cp="${esc(x.a.replace(/\s+/g,''))}" dir="ltr">${esc(x.a)}<span class="cp">${esc(t().copy)}</span></button><button type="button" class="qr-b" data-qr="${i}">${esc(t().qr)}</button><div class="qr" id="qr${i}" hidden></div></div>`).join('')}`:''}
+  return `<section class="card pay-card"><h2>${esc(t().payH)}</h2>${P.length?`<p class="sub">${t().paySub(nm(d.owner))}</p><div class="accs">${P.map((x,i)=>{const on=i===openAcc,nmB=x.b||t().T[x.t]||x.t;return `<div class="acc${on?' on':''}"><button type="button" class="acc-h" data-acc="${i}" aria-expanded="${on}">${badge(nmB,x.t)}<span class="acc-m"><b><bdi>${esc(nmB)}</bdi></b><small dir="ltr">${esc(last4(x.a))}</small></span><span class="chev" aria-hidden="true">${on?'−':'+'}</span></button>
+   ${on?`<div class="acc-b">${x.n?`<div class="acc-row"><span>${esc(t().aTitle)}</span><b><bdi>${esc(x.n)}</bdi></b></div>`:''}<button type="button" class="acc-n" data-cp="${esc(x.a.replace(/\s+/g,''))}" dir="ltr"><span>${esc(x.a)}</span><span class="cp">${esc(t().copy)}</span></button>
+   ${x.qr?`<button type="button" class="qr-b" data-qr="${i}">${esc(t().qr)}</button><div class="qr" id="qr${i}" hidden></div>`:''}</div>`:''}</div>`;}).join('')}</div>`:''}
   <button class="ok paid-b" id="paid-b" type="button">${esc(t().paidBtn)}</button><div id="paid-f" hidden></div></section>`;}
  let shot='';
  function wirePay(){const box=document.querySelector('.pay-card');if(!box)return;
   box.querySelectorAll('[data-cp]').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(b.dataset.cp);const c=b.querySelector('.cp');c.textContent=t().copied;setTimeout(()=>{c.textContent=t().copy;},1500);}catch(e){}}));
-  box.querySelectorAll('[data-qr]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.qr,el=document.getElementById('qr'+i),x=(doc.d.pay||[]).filter(y=>y&&y.a)[i];if(el.hidden){if(!el.innerHTML&&window.qrcode){const q=qrcode(0,'M');q.addData(x.a.replace(/\s+/g,''));q.make();el.innerHTML=q.createSvgTag({cellSize:5,margin:2,scalable:true});}el.hidden=false;b.textContent=t().hideQr;}else{el.hidden=true;b.textContent=t().qr;}}));
+  box.querySelectorAll('[data-acc]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.acc;openAcc=openAcc===i?-1:i;const old=document.querySelector('.pay-card');const keepF=document.getElementById('paid-f');const fh=keepF&&!keepF.hidden?keepF.innerHTML:null;
+   old.outerHTML=payHTML();wirePay();if(fh!==null){/* keep an open form */}}));
+  box.querySelectorAll('[data-qr]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.qr,el=document.getElementById('qr'+i),x=(doc.d.pay||[]).filter(y=>y&&y.a)[i];if(el.hidden){if(!el.innerHTML&&window.qrcode){const q=qrcode(0,'M');q.addData(x.qr);q.make();el.innerHTML=q.createSvgTag({cellSize:5,margin:2,scalable:true})+`<small>${esc(t().qrHint)}</small>`;}el.hidden=false;b.textContent=t().hideQr;}else{el.hidden=true;b.textContent=t().qr;}}));
   const f=document.getElementById('paid-f');document.getElementById('paid-b').addEventListener('click',()=>{shot='';const today=new Date().toLocaleDateString('en-CA');
    f.innerHTML=`<h2 style="margin-top:16px">${esc(t().paidH)}</h2><label class="fl"><span>${esc(t().amt)}</span><input id="pf-a" inputmode="decimal" dir="ltr" autocomplete="off"></label>
    <label class="fl"><span>${esc(t().pdate)}</span><input id="pf-d" type="date" max="${today}" value="${today}" dir="ltr"></label>

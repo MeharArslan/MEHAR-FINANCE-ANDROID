@@ -10,48 +10,80 @@ const OLD_T={jazzcash:['wallet','JazzCash'],easypaisa:['wallet','Easypaisa'],ban
 /* older saved accounts used a short type; turn them into a type and a name */
 const accKind=x=>x.b?x.t:(OLD_T[x.t]||['other',x.t])[0],accName=x=>x.b||(OLD_T[x.t]||[0,x.t])[1];
 const payAccs=()=>(S.settings.payAcc||[]).filter(x=>x&&x.a);
-function payForShare(l){return l.direction==='lent'&&S.settings.payShow!==false?payAccs().map(x=>({t:accKind(x),b:accName(x),n:x.n||'',a:x.a})):[];}
-function payAccCard(){const A=payAccs();return `<section class="card">${cardH('My payment details')}<div class="set-row"><div><div class="t">Shown on hisaab links</div><div class="s">${A.length?`${A.length} account${A.length>1?'s':''}: ${A.map(x=>esc(accName(x))).join(', ')}. People who owe you can copy the number or scan a QR code.`:'Add your JazzCash, Easypaisa or bank account so people who owe you can pay you straight from the link.'}</div></div><button class="btn sm ${A.length?'secondary':'primary'}" data-act="pay-acc">${A.length?'Edit':'Add'}</button></div></section>`;}
-const ACC_HELP={wallet:['Mobile account number','03001234567','An 11-digit mobile number, like 03001234567'],bank:['IBAN or account number','PK36 SCBL 0000 0011 2345 6702','A Pakistani IBAN has 24 characters and starts with PK'],raast:['Raast ID','03001234567','Your Raast ID is your 11-digit mobile number'],other:['Account number or ID','Account number, IBAN or ID','']};
+const normNo=a=>String(a||'').replace(/[\s-]+/g,'').toUpperCase();
+/* a coloured badge with the bank's initials (official logos are the banks' trademarks, so they are not copied) */
+const BADGE_C=['#1F7A5C','#B3264C','#2C4BB4','#8A5A00','#6B3FA0','#0E7490','#9A3412','#3F6212','#BE185D','#334155'];
+function bankBadge(name,kind,big){let h=0;for(const ch of String(name))h=(h*31+ch.charCodeAt(0))>>>0;const c=kind==='raast'?'#8A5A00':BADGE_C[h%BADGE_C.length];
+ return `<span class="bb-badge${big?' big':''}" style="background:${c}">${esc(bankInitials(name))}</span>`;}
+function payForShare(l){if(l.direction!=='lent'||S.settings.payShow===false)return [];const A=payAccs().filter(x=>x.show!==false);A.sort((x,y)=>(y.main?1:0)-(x.main?1:0));
+ return A.map(x=>({t:accKind(x),b:accName(x),n:x.n||'',a:x.a,qr:x.qr||'',m:!!x.main}));}
+function payAccCard(){const A=payAccs(),on=A.filter(x=>x.show!==false);return `<section class="card">${cardH('My payment details')}<div class="set-row"><div><div class="t">Shown on hisaab links</div><div class="s">${A.length?`${on.length} of ${A.length} account${A.length>1?'s':''} shown${on.length?': '+on.map(x=>esc(accName(x))).join(', '):''}. People who owe you can copy the number or scan your bank QR.`:'Add your JazzCash, Easypaisa or bank account so people who owe you can pay you straight from the link.'}</div></div><button class="btn sm ${A.length?'secondary':'primary'}" data-act="pay-acc">${A.length?'Manage':'Add'}</button></div></section>`;}
+const ACC_HELP={wallet:['Mobile account number','03001234567','An 11-digit mobile number, like 03001234567'],bank:['IBAN or account number','PK36 SCBL 0000 0011 2345 6702','An IBAN has 24 characters and starts with PK, or type the account number'],raast:['Raast ID','03001234567','Your Raast ID is your 11-digit mobile number'],other:['Account number or ID','Account number, IBAN or ID','']};
 const bankInitials=n=>String(n).replace(/\(.*?\)/g,'').split(/\s+/).filter(w=>/^[A-Za-z]/.test(w)&&!/^(of|and|the|by|&)$/i.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'B';
-/* searchable list of every bank and wallet, with Other to type a name */
+const titlesUsed=()=>[...new Set((S.settings.payTitles||[]).concat(payAccs().map(x=>x.n)).filter(Boolean).map(x=>x.trim()))].slice(0,6);
+/* reads the payment QR from a screenshot of the bank app, so bank apps can scan the same code again */
+function loadJsQR(){return window.jsQR?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='/js/jsqr.js';sc.onload=()=>res();sc.onerror=()=>rej(new Error('Could not load the QR reader'));document.head.appendChild(sc);});}
+function readQR(file){return new Promise((res,rej)=>{const fr=new FileReader();fr.onerror=()=>rej(new Error('Could not read the picture'));fr.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('This file is not a picture'));
+ im.onload=async()=>{try{await loadJsQR();const tryAt=side=>{const k=Math.min(1,side/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height);const r=jsQR(d.data,c.width,c.height,{inversionAttempts:'attemptBoth'});return r&&r.data;};
+  const v=tryAt(1400)||tryAt(900)||tryAt(2200);v?res(v):rej(new Error('No QR code was found in this picture. Use a clear screenshot of the QR from your bank app'));}catch(e){rej(e);}};im.src=fr.result;};fr.readAsDataURL(file);});}
+const isPayQR=v=>/^000201/.test(v)||/raast|pk\d{2}[a-z]{4}/i.test(v);
+function qrSvg(v,cell){if(!window.qrcode)return '';const q=qrcode(0,'M');q.addData(v);q.make();return q.createSvgTag({cellSize:cell||4,margin:2,scalable:true});}
 function pickBank(cur){return new Promise(res=>{let done=false;const fin=v=>{if(done)return;done=true;res(v);};
  const groups=[['Mobile wallets','wallet',PK_WALLETS],['Banks','bank',PK_BANKS],['Microfinance banks','bank',PK_MFB],['Raast','raast',['Raast ID']]];
  const el=Sheet.open('Choose bank or wallet',`<label class="search bk-search">${I('search')}<input type="search" id="bp-q" placeholder="Search, e.g. Meezan, JazzCash" autocomplete="off" aria-label="Search banks and wallets"></label><div class="bp-list" id="bp-l"></div>`,{onClose:()=>fin(null)});
  const list=el.querySelector('#bp-l'),q=el.querySelector('#bp-q');
  const draw=()=>{const v=q.value.trim().toLowerCase();let html='';
-  groups.forEach(([g,k,arr])=>{const m=arr.filter(n=>!v||n.toLowerCase().includes(v));if(m.length)html+=`<div class="bp-h">${g}</div>`+m.map(n=>`<button type="button" class="bp-row${cur&&cur.b===n?' on':''}" data-k="${k}" data-n="${esc(n)}"><span class="bp-av ${k}">${esc(bankInitials(n))}</span><span class="bp-n">${esc(n)}</span>${cur&&cur.b===n?I('check','sm'):''}</button>`).join('');});
-  html+=`<div class="bp-h">Not in the list</div><button type="button" class="bp-row other" data-k="other" data-n=""><span class="bp-av other">${I('edit','sm')}</span><span class="bp-n">Other${v?`: use “${esc(q.value.trim())}”`:', type the name'}</span>${I('chevR','sm')}</button>`;
-  list.innerHTML=html;};
+  groups.forEach(([g,k,arr])=>{const m=arr.filter(n=>!v||n.toLowerCase().includes(v));if(m.length)html+=`<div class="bp-h">${g}</div>`+m.map(n=>`<button type="button" class="bp-row${cur&&cur.b===n?' on':''}" data-k="${k}" data-n="${esc(n)}">${bankBadge(n,k)}<span class="bp-n">${esc(n)}</span>${cur&&cur.b===n?I('check','sm'):''}</button>`).join('');});
+  html+=`<div class="bp-h">Not in the list</div><button type="button" class="bp-row other" data-k="other" data-n=""><span class="bp-av other">${I('edit','sm')}</span><span class="bp-n">Other${v?`: use “${esc(q.value.trim())}”`:', type the name'}</span>${I('chevR','sm')}</button>`;list.innerHTML=html;};
  draw();q.addEventListener('input',draw);setTimeout(()=>q.focus(),250);
  list.addEventListener('click',async e=>{const b=e.target.closest('.bp-row');if(!b)return;let k=b.dataset.k,n=b.dataset.n;
   if(k==='other'){n=q.value.trim();if(!n){const t=await askText('Bank or wallet name','Write the name as it should show on your hisaab links.','text');if(t==null)return;n=t.trim();}if(!n)return;
    const all=PK_WALLETS.map(x=>['wallet',x]).concat(PK_BANKS.concat(PK_MFB).map(x=>['bank',x])),hit=all.find(([,x])=>x.toLowerCase()===n.toLowerCase());if(hit){k=hit[0];n=hit[1];}else{k=/wallet|pay|cash|paisa/i.test(n)?'wallet':'other';}}
   fin({k,b:n.slice(0,50)});Sheet.close(el);});});}
-function openPayAcc(){let sel=null;
- const draw=()=>{const A=payAccs(),h=ACC_HELP[sel?sel.k:'bank'];return `<p class="lead">These show on your hisaab links under “How to pay”, with a copy button and a QR code.</p>
- ${A.length?`<div class="bw-list">${A.map(x=>`<div class="bw-row"><span class="bp-av ${accKind(x)}">${esc(bankInitials(accName(x)))}</span><span class="bw-m"><b>${esc(accName(x))}${x.n?' · '+esc(x.n):''}</b><small dir="ltr">${esc(x.a)}</small></span><button class="icon-btn" data-pdel="${esc(x.id)}" aria-label="Remove ${esc(accName(x))}">${I('trash','sm')}</button></div>`).join('')}</div>`:''}
- <form id="paf" class="pa-form" novalidate><div class="field"><span>Bank or wallet</span><button type="button" class="bp-field${sel?' set':''}" id="pa-b">${sel?`<span class="bp-av ${sel.k}">${esc(bankInitials(sel.b))}</span><span class="bp-n">${esc(sel.b)}</span>`:`<span class="bp-av ph">${I('search','sm')}</span><span class="bp-n ph">Choose from all banks and wallets</span>`}${I('chevR','sm')}</button></div>
- <label class="field"><span>Account title</span><input name="n" maxlength="40" placeholder="Name on the account" value="${esc(S.settings.userName||'')}"></label>
- <label class="field"><span id="pa-al">${esc(h[0])}</span><input name="a" maxlength="40" placeholder="${esc(h[1])}" dir="ltr" autocomplete="off" inputmode="${sel&&(sel.k==='wallet'||sel.k==='raast')?'numeric':'text'}"><small class="pa-hint">${esc(h[2])}</small></label>
- <div id="pa-err"></div><button class="btn primary block">${I('plus','sm')}Add account</button></form>
- <label class="set-row pa-show"><div><div class="t">Show on hisaab links</div><div class="s">Only on loans where someone has to pay you.</div></div><input type="checkbox" id="pa-on" ${S.settings.payShow!==false?'checked':''}></label>`;};
+function openPayAcc(){let mode='list',edit=null,sel=null,qr='';
  const el=Sheet.open('My payment details','<div id="pa"></div>'),box=el.querySelector('#pa');
- const wire=(keep)=>{const f0=box.querySelector('#paf'),old=keep&&f0?{n:f0.n.value,a:f0.a.value}:null;box.innerHTML=draw();const f=box.querySelector('#paf');if(old){f.n.value=old.n;f.a.value=old.a;}
-  box.querySelector('#pa-b').addEventListener('click',async()=>{const r=await pickBank(sel);if(r){sel=r;wire(true);setTimeout(()=>{const a=box.querySelector('#paf [name=a]');if(a)a.focus();},250);}});
-  f.addEventListener('submit',e=>{e.preventDefault();const a=f.a.value.trim(),n=f.n.value.trim(),err=box.querySelector('#pa-err'),bad=m=>{err.innerHTML=`<div class="errors">${m}</div>`;};
-   if(!sel){bad('Choose a bank or wallet first');return;}const clean=a.replace(/[\s-]+/g,'').toUpperCase();
+ const listHTML=()=>{const A=payAccs();return `<p class="lead">Your accounts for the “How to pay” part of hisaab links. Tap an account to change it.</p>
+  ${A.length?`<div class="pa-list">${A.map(x=>`<button type="button" class="pa-row${x.show===false?' off':''}" data-edit="${esc(x.id)}">${bankBadge(accName(x),accKind(x))}<span class="bw-m"><b>${esc(accName(x))}${x.main?' <em class="pa-main">Main</em>':''}</b><small>${x.n?esc(x.n)+' · ':''}<span dir="ltr">${esc(x.a)}</span></small><small class="pa-flags">${x.show===false?'Hidden from links':'Shown on links'}${x.qr?' · Bank QR added':''}</small></span>${I('chevR','sm')}</button>`).join('')}</div>`:`<div class="pa-empty">${I('cash')}<span>No accounts yet</span></div>`}
+  <button class="btn primary block" id="pa-new">${I('plus','sm')}Add an account</button>
+  <label class="set-row pa-show"><div><div class="t">Show on hisaab links</div><div class="s">Only on loans where someone has to pay you.</div></div><input type="checkbox" id="pa-on" ${S.settings.payShow!==false?'checked':''}></label>`;};
+ const formHTML=()=>{const h=ACC_HELP[sel?sel.k:'bank'],T=titlesUsed();return `<form id="paf" class="pa-form" novalidate>
+  <div class="field"><span>Bank or wallet</span><button type="button" class="bp-field${sel?' set':''}" id="pa-b">${sel?`${bankBadge(sel.b,sel.k)}<span class="bp-n">${esc(sel.b)}</span>`:`<span class="bp-av ph">${I('search','sm')}</span><span class="bp-n ph">Choose from all banks and wallets</span>`}${I('chevR','sm')}</button></div>
+  <label class="field"><span>Account title</span><input name="n" maxlength="40" placeholder="Name on the account" value="${esc(edit?edit.n||'':'')}" autocomplete="off"></label>
+  ${T.length?`<div class="pa-chips">${T.map(t=>`<button type="button" class="ak-chip" data-title="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
+  <label class="field"><span>${esc(h[0])}</span><input name="a" maxlength="40" placeholder="${esc(h[1])}" dir="ltr" autocomplete="off" value="${esc(edit?edit.a:'')}" inputmode="${sel&&(sel.k==='wallet'||sel.k==='raast')?'numeric':'text'}"><small class="pa-hint">${esc(h[2])}</small></label>
+  <div class="field"><span>Bank QR (optional)</span>${qr?`<div class="pa-qr"><div class="pa-qr-img">${qrSvg(qr,3)}</div><div><b>QR added</b><small>${isPayQR(qr)?'People can scan it in their bank app.':'This QR does not look like a payment QR. Check it was the “Receive money” QR.'}</small><button type="button" class="lnk" id="pa-qrx">Remove</button></div></div>`:
+   `<label class="pa-qradd"><input type="file" accept="image/*" id="pa-qrf" hidden>${I('camera','sm')}<span><b>Add the QR from your bank app</b><small>Open your bank app, go to “Receive money” or “My QR”, take a screenshot and choose it here. Bank apps can then scan it from your link.</small></span></label>`}</div>
+  <label class="set-row"><div><div class="t">Show this account on links</div></div><input type="checkbox" name="show" ${!edit||edit.show!==false?'checked':''}></label>
+  <label class="set-row"><div><div class="t">Main account</div><div class="s">Shown first and open on your links.</div></div><input type="checkbox" name="main" ${edit&&edit.main?'checked':''}></label>
+  <div id="pa-err"></div><div class="sheet-actions">${edit?`<button type="button" class="btn danger-ghost" id="pa-del">${I('trash','sm')}Remove</button>`:`<button type="button" class="btn secondary" id="pa-back">Cancel</button>`}<button class="btn primary">${edit?'Save changes':'Add account'}</button></div>
+  ${edit?`<button type="button" class="btn secondary block" id="pa-back" style="margin-top:8px">Back to accounts</button>`:''}</form>`;};
+ const draw=()=>{box.innerHTML=mode==='list'?listHTML():formHTML();Sheet.body(el).scrollTop=0;
+  if(mode==='list'){box.querySelector('#pa-new').addEventListener('click',()=>{mode='form';edit=null;sel=null;qr='';draw();});
+   box.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>{edit=payAccs().find(x=>x.id===b.dataset.edit);if(!edit)return;sel={k:accKind(edit),b:accName(edit)};qr=edit.qr||'';mode='form';draw();}));
+   box.querySelector('#pa-on').addEventListener('change',e=>{commit(s=>{s.settings.payShow=e.target.checked;});toast(e.target.checked?'Shown on hisaab links':'Hidden from hisaab links','success');});return;}
+  const f=box.querySelector('#paf'),keep=()=>({n:f.n.value,a:f.a.value,show:f.show.checked,main:f.main.checked}),put=v=>{const g=box.querySelector('#paf');g.n.value=v.n;g.a.value=v.a;g.show.checked=v.show;g.main.checked=v.main;};
+  box.querySelector('#pa-b').addEventListener('click',async()=>{const v=keep(),r=await pickBank(sel);if(r){sel=r;draw();put(v);setTimeout(()=>{const a=box.querySelector('#paf [name=a]');if(a&&!a.value)a.focus();},250);}});
+  box.querySelectorAll('[data-title]').forEach(b=>b.addEventListener('click',()=>{f.n.value=b.dataset.title;}));
+  box.querySelectorAll('#pa-back').forEach(b=>b.addEventListener('click',()=>{mode='list';draw();}));
+  const qf=box.querySelector('#pa-qrf');if(qf)qf.addEventListener('change',async e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;const v=keep();
+   try{const t=await busy('Reading the QR…',()=>readQR(file));qr=t.slice(0,600);draw();put(v);toast(isPayQR(qr)?'Bank QR added':'QR read, but it may not be a payment QR','info');}catch(er){toast(er.message,'error');}});
+  const qx=box.querySelector('#pa-qrx');if(qx)qx.addEventListener('click',()=>{const v=keep();qr='';draw();put(v);});
+  const del=box.querySelector('#pa-del');if(del)del.addEventListener('click',async()=>{const r=await confirmBox({title:`Remove ${esc(accName(edit))}?`,body:'It will no longer show on your hisaab links.',ok:'Remove',danger:true});if(!r)return;
+   if(commit(s=>{s.settings.payAcc=(s.settings.payAcc||[]).filter(y=>y.id!==edit.id);audit('update','settings','','Removed payment account '+accName(edit));})){toast('Account removed','success');mode='list';draw();}});
+  f.addEventListener('submit',e=>{e.preventDefault();const a=f.a.value.trim(),n=f.n.value.trim(),err=box.querySelector('#pa-err'),bad=m=>{err.innerHTML=`<div class="errors">${m}</div>`;err.scrollIntoView({block:'nearest'});};
+   if(!sel){bad('Choose a bank or wallet first');return;}const clean=normNo(a);
    if(!clean){bad('Enter the '+ACC_HELP[sel.k][0].toLowerCase());return;}
    if((sel.k==='wallet'||sel.k==='raast')&&!/^(\+?92|0)?3\d{9}$/.test(clean)&&!(sel.k==='wallet'&&/^\d{8,20}$/.test(clean))){bad('Enter an 11-digit mobile number, like 03001234567');return;}
    if(sel.k==='bank'){if(/^PK/.test(clean)){if(!/^PK\d{2}[A-Z]{4}[A-Z0-9]{16}$/.test(clean)){bad('This IBAN is not complete. It has 24 characters, like PK36SCBL0000001123456702');return;}}else if(!/^\d{6,20}$/.test(clean)){bad('Enter the IBAN (starts with PK) or the account number in digits');return;}}
    if(clean.length<5){bad('Enter the full number or ID');return;}
-   if(payAccs().some(x=>x.a.replace(/[\s-]+/g,'').toUpperCase()===clean)){bad('This account is already added');return;}
-   const shown=/^PK/.test(clean)?clean.replace(/(.{4})/g,'$1 ').trim():a;
-   if(commit(s=>{s.settings.payAcc=(s.settings.payAcc||[]).concat([{id:U.uid('pa'),t:sel.k,b:sel.b,n:n.slice(0,40),a:shown.slice(0,40)}]);audit('update','settings','','Added payment account '+sel.b);})){toast(`${sel.b} added. Your links update in a moment.`,'success');sel=null;wire();}});
-  box.querySelectorAll('[data-pdel]').forEach(b=>b.addEventListener('click',async()=>{const x=payAccs().find(y=>y.id===b.dataset.pdel);const r=await confirmBox({title:`Remove ${esc(x?accName(x):'this account')}?`,body:'It will no longer show on your hisaab links.',ok:'Remove',danger:true});if(!r)return;
-   if(commit(s=>{s.settings.payAcc=(s.settings.payAcc||[]).filter(y=>y.id!==b.dataset.pdel);audit('update','settings','','Removed a payment account');}))wire(true);}));
-  box.querySelector('#pa-on').addEventListener('change',e=>{commit(s=>{s.settings.payShow=e.target.checked;});toast(e.target.checked?'Shown on hisaab links':'Hidden from hisaab links','success');});};
- wire();}
+   if(payAccs().some(x=>(!edit||x.id!==edit.id)&&normNo(x.a)===clean&&accName(x).toLowerCase()===sel.b.toLowerCase())){bad(`This ${esc(sel.b)} account is already added`);return;}
+   const shown=/^PK/.test(clean)?clean.replace(/(.{4})/g,'$1 ').trim():a,main=f.main.checked,show=f.show.checked;
+   if(commit(s=>{let L=(s.settings.payAcc||[]).slice();const d={t:sel.k,b:sel.b,n:n.slice(0,40),a:shown.slice(0,40),qr,show,main};
+     if(main)L=L.map(y=>Object.assign({},y,{main:false}));
+     if(edit)L=L.map(y=>y.id===edit.id?Object.assign({},y,d):y);else L.push(Object.assign({id:U.uid('pa')},d));
+     s.settings.payAcc=L;if(n)s.settings.payTitles=[n].concat((s.settings.payTitles||[]).filter(t=>t.toLowerCase()!==n.toLowerCase())).slice(0,6);
+     audit('update','settings','',(edit?'Changed':'Added')+' payment account '+sel.b);})){toast(edit?'Saved. Your links update in a moment.':`${sel.b} added. Your links update in a moment.`,'success');mode='list';edit=null;sel=null;qr='';draw();}});};
+ draw();}
 
 /* ---------------- "I have paid" from the link ---------------- */
 const fmtMethod=m=>m||'Other';
