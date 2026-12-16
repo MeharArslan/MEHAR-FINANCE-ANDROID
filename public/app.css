@@ -427,3 +427,15 @@ html,body{max-width:100%;overflow-x:hidden;touch-action:manipulation;-webkit-tex
 .scan-tile{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin:0 0 12px;border-radius:16px;border:1.5px dashed var(--brand);background:var(--brand-soft);color:var(--brand);text-align:left}
 .scan-tile span{flex:1;min-width:0}.scan-tile b{display:block;color:var(--text)}.scan-tile small{display:block;font-size:12.5px;color:var(--text-3)}
 .scan-mini{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;padding:7px 12px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-size:13.5px;font-weight:650}
+
+/* 2.9.6: bank and wallet picker */
+.bp-field{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:8px 12px;border-radius:14px;border:1.5px solid var(--border-strong);background:var(--bg);text-align:left;color:var(--text-3)}
+.bp-field.set{border-color:var(--brand)}.bp-field .bp-n{flex:1;min-width:0;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bp-n.ph{color:var(--text-3)!important;font-weight:500}
+.bp-av{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;font:750 13px var(--display);letter-spacing:.02em;background:var(--surface-2);color:var(--text-2)}
+.bp-av.wallet{background:var(--pos-soft);color:var(--pos)}.bp-av.bank{background:var(--brand-soft);color:var(--brand)}.bp-av.raast{background:var(--warn-soft);color:var(--warn)}.bp-av.other,.bp-av.ph{background:var(--surface-2);color:var(--text-3)}
+.bk-search{margin-bottom:8px;position:sticky;top:0;z-index:1}
+.bp-list{display:flex;flex-direction:column;max-height:62vh;overflow-y:auto;margin:0 -4px;padding:0 4px}
+.bp-h{font-size:12.5px;font-weight:700;color:var(--text-3);padding:14px 4px 6px}
+.bp-row{display:flex;align-items:center;gap:12px;width:100%;padding:9px 8px;border-radius:12px;text-align:left;color:var(--brand)}.bp-row:active,.bp-row.on{background:var(--brand-soft)}
+.bp-row .bp-n{flex:1;min-width:0;color:var(--text);font-size:15px}.bp-row.other .bp-n{color:var(--brand);font-weight:650}
+.pa-hint{display:block;font-size:12.5px;color:var(--text-3);margin-top:4px}.pa-hint:empty{display:none}
