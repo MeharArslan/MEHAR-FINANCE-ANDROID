@@ -87,6 +87,9 @@ class MainActivity : Activity() {
         private const val REQUEST_SMS = 4202
         private const val REQUEST_VOICE = 4104
         private const val REQUEST_MIC = 4203
+        private const val REQUEST_SEND_SMS = 4204
+        private const val REQUEST_CALL = 4205
+        private const val REQUEST_MEDIA = 4206
         private const val GOOGLE_URL = "https://mehar-finance-app.firebaseapp.com/google?state="
         private const val HOST = "mehar-finance-app.web.app"
         private const val APP_URL = "https://mehar-finance-app.web.app/"
@@ -241,6 +244,10 @@ class MainActivity : Activity() {
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (requestCode == REQUEST_NOTIFY) js("window.MFPerm&&window.MFPerm('notify',$granted)")
         if (requestCode == REQUEST_SMS) js("window.MFPerm&&window.MFPerm('sms',$granted)")
+        val all = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        if (requestCode == REQUEST_SEND_SMS) js("window.MFPerm&&window.MFPerm('sendsms',$all)")
+        if (requestCode == REQUEST_CALL) js("window.MFPerm&&window.MFPerm('call',$all)")
+        if (requestCode == REQUEST_MEDIA) js("window.MFPerm&&window.MFPerm('media',$all)")
         if (requestCode == REQUEST_MIC) {
             val r = pendingMic
             pendingMic = null
@@ -541,6 +548,67 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setSmsIgnore(json: String) {
             BankSmsReceiver.setIgnore(applicationContext, json)
+        }
+
+        /** Reminder SMS that go out without a tap: "on", "ask" or "none". */
+        @JavascriptInterface
+        fun sendSmsState(): String = when {
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "none"
+            AutoSms.allowed(applicationContext) -> "on"
+            else -> "ask"
+        }
+
+        @JavascriptInterface
+        fun askSendSms() {
+            runOnUiThread {
+                if (AutoSms.allowed(applicationContext)) js("window.MFPerm&&window.MFPerm('sendsms',true)")
+                else requestPermissions(arrayOf(Manifest.permission.SEND_SMS), REQUEST_SEND_SMS)
+            }
+        }
+
+        /** Who-is-calling notes: the list of numbers and what is open with each. */
+        @JavascriptInterface
+        fun setCallInfo(json: String) {
+            CallInfo.save(applicationContext, json)
+        }
+
+        @JavascriptInterface
+        fun callState(): String = when {
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY) -> "none"
+            CallInfo.allowed(applicationContext) -> "on"
+            else -> "ask"
+        }
+
+        @JavascriptInterface
+        fun askCall() {
+            runOnUiThread {
+                if (CallInfo.allowed(applicationContext)) js("window.MFPerm&&window.MFPerm('call',true)")
+                else requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG), REQUEST_CALL)
+            }
+        }
+
+        /** Payment screenshots: permission to look at new pictures, and reading them. */
+        @JavascriptInterface
+        fun mediaState(): String = if (Screens.allowed(applicationContext)) "on" else "ask"
+
+        @JavascriptInterface
+        fun askMedia() {
+            runOnUiThread {
+                if (Screens.allowed(applicationContext)) js("window.MFPerm&&window.MFPerm('media',true)")
+                else {
+                    val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+                    requestPermissions(arrayOf(name), REQUEST_MEDIA)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun scanScreens(sinceMs: Double) {
+            val app = applicationContext
+            Thread {
+                val found = try { Screens.scan(app, sinceMs.toLong()) } catch (_: Throwable) { "[]" }
+                js("window.MFScreens&&window.MFScreens(" + JSONObject.quote(found) + ")")
+            }.start()
         }
 
         /** Bank app alerts (UBL Digital, JazzCash...) need notification access, given in phone settings. */

@@ -33,6 +33,11 @@ test('share: visitor can confirm and add one view, nothing else', async () => {
   await assertSucceeds(updateDoc(sh(guest), { seenAt: '2026-12-15T10:00:00Z', firstSeen: '2026-12-15T10:00:00Z', views: 1 }));
   await assertFails(updateDoc(sh(guest), { seenAt: 'x', views: 5 })); await assertFails(updateDoc(sh(guest), { data: 'hacked' }));
 });
+test('share: visitor can confirm a loan entry, and only that field', async () => {
+  await assertSucceeds(updateDoc(sh(guest), { 'loanAck.tx_abc123': '2026-12-18T10:00:00Z' }));
+  await assertFails(updateDoc(sh(guest), { 'loanAck.tx_x': '2026-12-18T10:00:00Z', data: 'hacked' }));
+  await assertSucceeds(updateDoc(sh(me), { data: '{"v":2}', at: 'y' }));
+});
 test('chat: guest and owner write their own messages, payments follow the rules', async () => {
   await assertSucceeds(setDoc(msg(guest, 'm0000001'), { from: 'guest', text: 'hi', at: 'x' }));
   await assertSucceeds(setDoc(msg(guest, 'm0000002'), { from: 'guest', text: '', at: 'x', kind: 'pay', amt: 500000, pdate: '2026-12-15', method: 'JazzCash', img: 'data:image/jpeg;base64,AA' }));

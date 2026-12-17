@@ -11,7 +11,7 @@
    owes:(x,y)=>`${x} has to pay ${y}`,clear:'Settled',clearLbl:'Nothing is left to pay',given:'Total given',back:'Total paid back',charges:'Charges added',updated:'Last updated',
    txH:'Transactions',txSub:n=>`${n} entr${n===1?'y':'ies'}, oldest first`,bal:a=>`Balance ${a}`,ackH:'Please check this statement',ackP:o=>`If everything is right, confirm it. ${o} will see your reply.`,
    yes:'Yes, this is correct',no:'Something is wrong',whatP:'What is wrong? Write it briefly.',ph:'Example: I paid Rs 5,000 on 10 December',send:'Send reply',
-   okDone:'You confirmed this statement',badDone:'You reported a problem',fixed:'If it has been fixed:',fixedBtn:'It is correct now',
+   okDone:'You confirmed this statement',laH:'Please confirm this money',laP:o=>`${o} wrote these entries. If they are right, confirm them. ${o} keeps your confirmation as a record.`,laBtn:'Yes, this is right',laDone:'Confirmed',badDone:'You reported a problem',fixed:'If it has been fixed:',fixedBtn:'It is correct now',
    foot:o=>`Only people with this link can see this page. Only ${o} can make changes.`,
    eLink:'This link is incomplete. Ask the sender for the link again.',eStop:'This statement is no longer shared. Please contact the sender.',eNet:'The statement could not open. Check the internet and reload the page.',eSend:'Your reply could not be sent. Check the internet and try again.',
    chatH:'Messages',chatSub:o=>`Write to ${o} about this statement. You can also send a picture or a voice message.`,empty:'No messages yet.',ph2:'Write a message',rec:'Recording…',cancel:'Cancel',sendV:'Send',
@@ -27,7 +27,7 @@
    owes:(x,y)=>`${x} نے ${y} کو ادا کرنے ہیں`,clear:'حساب صاف',clearLbl:'کوئی رقم باقی نہیں',given:'کل دی گئی رقم',back:'کل واپس کی گئی رقم',charges:'شامل چارجز',updated:'آخری تبدیلی',
    txH:'لین دین کی تفصیل',txSub:n=>`${n} اندراجات، پرانے پہلے`,bal:a=>`باقی: ${a}`,ackH:'براہ کرم یہ حساب چیک کریں',ackP:o=>`اگر سب درست ہے تو تصدیق کریں۔ آپ کا جواب ${o} کو نظر آئے گا۔`,
    yes:'جی ہاں، یہ درست ہے',no:'اس میں غلطی ہے',whatP:'کیا غلط ہے؟ مختصر لکھیں۔',ph:'مثال: میں نے 10 دسمبر کو 5,000 روپے واپس کیے تھے',send:'جواب بھیجیں',
-   okDone:'آپ نے اس حساب کی تصدیق کر دی',badDone:'آپ نے غلطی کی نشاندہی کی',fixed:'اگر اب درست ہو گیا ہے:',fixedBtn:'اب درست ہے',
+   okDone:'آپ نے اس حساب کی تصدیق کر دی',laH:'براہ کرم اس رقم کی تصدیق کریں',laP:o=>`${o} نے یہ اندراجات لکھے ہیں۔ اگر یہ درست ہیں تو تصدیق کریں۔ ${o} آپ کی تصدیق ریکارڈ کے طور پر رکھیں گے۔`,laBtn:'جی ہاں، یہ درست ہے',laDone:'تصدیق شدہ',badDone:'آپ نے غلطی کی نشاندہی کی',fixed:'اگر اب درست ہو گیا ہے:',fixedBtn:'اب درست ہے',
    foot:o=>`یہ صفحہ صرف وہی دیکھ سکتے ہیں جن کے پاس یہ لنک ہے۔ تبدیلی صرف ${o} کر سکتے ہیں۔`,
    eLink:'یہ لنک مکمل نہیں۔ بھیجنے والے سے دوبارہ لنک مانگیں۔',eStop:'یہ حساب اب شیئر نہیں ہو رہا۔ بھیجنے والے سے رابطہ کریں۔',eNet:'حساب نہیں کھل سکا۔ انٹرنیٹ چیک کر کے صفحہ دوبارہ کھولیں۔',eSend:'جواب نہیں بھیجا جا سکا۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔',
    chatH:'پیغامات',chatSub:o=>`اس حساب کے بارے میں ${o} کو لکھیں۔ تصویر یا آواز کا پیغام بھی بھیج سکتے ہیں۔`,empty:'ابھی کوئی پیغام نہیں۔',ph2:'پیغام لکھیں',rec:'ریکارڈنگ…',cancel:'منسوخ',sendV:'بھیجیں',
@@ -52,7 +52,7 @@
  const fail=k=>{err=k;doc=null;draw();};
  if(tok.length<20){setLang(L);fail('eLink');return;}
  async function load(){try{const r=await fetch(API+tok,{cache:'no-store'});if(r.status===404||r.status===403){fail('eStop');return;}if(!r.ok)throw 0;
-  const j=await r.json(),f=j.fields||{};doc={d:JSON.parse(f.data.stringValue),ack:f.ack?f.ack.booleanValue:null,ackAt:f.ackAt?f.ackAt.stringValue:'',ackNote:f.ackNote?f.ackNote.stringValue:''};err='';draw();seen(f);}catch(e){fail('eNet');}}
+  const j=await r.json(),f=j.fields||{};const la={};try{Object.entries((f.loanAck&&f.loanAck.mapValue&&f.loanAck.mapValue.fields)||{}).forEach(([k,v])=>{if(v.stringValue)la[k]=v.stringValue;});}catch(e){}doc={la,d:JSON.parse(f.data.stringValue),ack:f.ack?f.ack.booleanValue:null,ackAt:f.ackAt?f.ackAt.stringValue:'',ackNote:f.ackNote?f.ackNote.stringValue:''};err='';draw();seen(f);}catch(e){fail('eNet');}}
  /* tells the owner the statement was opened (once per half hour on this phone) */
  async function seen(f){try{const k='mf.k.seen.'+tok,last=+localStorage.getItem(k)||0;if(Date.now()-last<30*60e3)return;localStorage.setItem(k,String(Date.now()));
   const at=new Date().toISOString(),views=(f.views?+f.views.integerValue:0)+1,fields={seenAt:{stringValue:at},views:{integerValue:String(views)}},mask=['seenAt','views'];if(!f.firstSeen){fields.firstSeen={stringValue:at};mask.push('firstSeen');}
@@ -66,10 +66,14 @@
   <div class="status ${done?'done':''}">${done?'✓ ':''}${esc(done?t().settled:t().due)}</div>
   <div class="big ${done?'done word':''}">${done?esc(t().clear):rs(d.owed)}</div><div class="lbl">${done?esc(t().clearLbl):t().owes(nm(TK),nm(G))}</div>
   <div class="sum">${sum.map(([k,v])=>`<div><span>${esc(k)}</span><b>${v}</b></div>`).join('')}</div></section>
-  <section class="card"><h2>${esc(t().txH)}</h2><div class="sub">${esc(t().txSub(rows.length))}</div>${rows.map(r=>`<div class="tx"><div class="t">${rowLabel(r,G,TK)}</div><div class="amt ${r.s<0?'back':''}">${rs(r.a,r.s<0?'−':'+')}</div>
-   <div class="meta">${day(r.d)}${r.n?' · '+esc(r.n):''}</div><div class="run">${t().bal(rs(Math.max(0,r.run)))}</div></div>`).join('')}</section>
+  ${laHTML(rows)}<section class="card"><h2>${esc(t().txH)}</h2><div class="sub">${esc(t().txSub(rows.length))}</div>${rows.map(r=>`<div class="tx"><div class="t">${rowLabel(r,G,TK)}</div><div class="amt ${r.s<0?'back':''}">${rs(r.a,r.s<0?'−':'+')}</div>
+   <div class="meta">${day(r.d)}${r.n?' · '+esc(r.n):''}${r.i&&(doc.la[r.i]||r.c)?` · <span class="la-ok">✓ ${esc(t().laDone)}</span>`:''}</div><div class="run">${t().bal(rs(Math.max(0,r.run)))}</div></div>`).join('')}</section>
   ${payHTML()}<section class="card ack" id="ack">${ackHTML()}</section>${chatHTML()}<p class="foot">${t().foot(nm(d.owner))}</p>`;
   wire();wireChat();wirePay();drawMsgs();}
+ function laHTML(rows){const L=rows.filter(r=>r.i&&!doc.la[r.i]&&!r.c);if(!L.length)return '';return `<section class="card la" id="la"><h2>${esc(t().laH)}</h2><p>${esc(t().laP(nm(doc.d.owner)))}</p>${L.map(r=>`<div class="la-row"><div><b>${rs(r.a)}</b><span>${day(r.d)}${r.n?' · '+esc(r.n):''}</span></div><button class="ok" data-la="${esc(r.i)}">${esc(t().laBtn)}</button></div>`).join('')}</section>`;}
+ async function laSend(id,b){b.disabled=true;b.innerHTML=`<span class="spin"></span>`;const at=new Date().toISOString();
+  try{const r=await fetch(API+tok+'?updateMask.fieldPaths='+encodeURIComponent('loanAck.`'+id+'`'),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:{loanAck:{mapValue:{fields:{[id]:{stringValue:at}}}}}})});if(!r.ok)throw 0;doc.la[id]=at;draw();}catch(e){alert(t().eSend);b.disabled=false;b.textContent=t().laBtn;}}
+ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-la]');if(b)laSend(b.dataset.la,b);});
  function ackHTML(){const o=nm(doc.d.owner);
   if(doc.ack===true)return `<div class="state g"><i>✓</i><div><b>${esc(t().okDone)}</b><br>${when(doc.ackAt)}</div></div>`;
   if(doc.ack===false)return `<div class="state r"><i>!</i><div><b>${esc(t().badDone)}</b><br>${esc(doc.ackNote)}<br><small>${when(doc.ackAt)}</small></div></div><p style="margin:14px 0 10px">${esc(t().fixed)}</p><div class="btns"><button class="ok" data-a="1">${esc(t().fixedBtn)}</button></div>`;

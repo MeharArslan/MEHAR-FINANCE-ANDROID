@@ -47,7 +47,7 @@ service cloud.firestore {
     // and only mark it as confirmed or not. Only the owner can write the statement.
     match /shares/{token} {
       function shape(d) {
-        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote', 'active', 'seenAt', 'firstSeen', 'views'])
+        return d.keys().hasOnly(['owner', 'data', 'at', 'ack', 'ackAt', 'ackNote', 'active', 'seenAt', 'firstSeen', 'views', 'loanAck'])
           && d.owner is string && d.data is string && d.data.size() <= 200000
           && (!('active' in d) || d.active is bool);
       }
@@ -63,6 +63,10 @@ service cloud.firestore {
           && request.resource.data.ack is bool
           && request.resource.data.ackAt is string && request.resource.data.ackAt.size() <= 40
           && request.resource.data.ackNote is string && request.resource.data.ackNote.size() <= 300)
+        // the visitor confirms an entry of the loan (kept by the owner as a record)
+        || (live()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['loanAck'])
+          && request.resource.data.loanAck is map && request.resource.data.loanAck.size() <= 200)
         // "seen" marks: the visitor can only add one view at a time
         || (live()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenAt', 'firstSeen', 'views'])

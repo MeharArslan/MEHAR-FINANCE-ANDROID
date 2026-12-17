@@ -31,8 +31,8 @@ function seenText(l){if(!l||!l.share)return '';const a=ACK[l.id];
  return l.share.sentAt?`Sent ${relTime(l.share.sentAt)} · not opened yet`:'Not opened yet';}
 function seenChip(l){if(!l.share||l.share.stopped)return '';const a=ACK[l.id];return a&&a.seenAt?`<span class="badge seen">${I('eye','sm')}Seen</span>`:`<span class="badge unseen">Not opened</span>`;}
 shareAck=async function(l,quiet){if(!l||!l.share)return;
- try{const j=await ownerFetch(SHARE_API+l.share.tok+'?'+['ack','ackAt','ackNote','seenAt','firstSeen','views'].map(k=>'mask.fieldPaths='+k).join('&'));
-  const f=(j&&j.fields)||{},g=k=>{const v=f[k];if(!v)return null;return v.stringValue!=null?v.stringValue:v.integerValue!=null?+v.integerValue:v.booleanValue!=null?v.booleanValue:null;};
+ try{const j=await ownerFetch(SHARE_API+l.share.tok+'?'+['ack','ackAt','ackNote','seenAt','firstSeen','views','loanAck'].map(k=>'mask.fieldPaths='+k).join('&'));
+  const f=(j&&j.fields)||{};try{const la=f.loanAck&&f.loanAck.mapValue&&f.loanAck.mapValue.fields;if(la&&typeof loanAckSync==='function'){const mp={};Object.entries(la).forEach(([k,v])=>{if(v&&v.stringValue)mp[k]=v.stringValue;});loanAckSync(l,mp);}}catch(e){}const g=k=>{const v=f[k];if(!v)return null;return v.stringValue!=null?v.stringValue:v.integerValue!=null?+v.integerValue:v.booleanValue!=null?v.booleanValue:null;};
   const prev=ACK[l.id],now={ack:g('ack'),at:g('ackAt')||'',note:g('ackNote')||'',seenAt:g('seenAt')||'',firstSeen:g('firstSeen')||'',views:g('views')||0};ACK[l.id]=now;
   if(prev&&now.seenAt&&now.seenAt!==prev.seenAt)toast(`${counterparty(l)} opened the hisaab link`,'info');
   if(!quiet)softRender();}catch(e){}};

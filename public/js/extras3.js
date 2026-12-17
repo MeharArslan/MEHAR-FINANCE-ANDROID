@@ -43,9 +43,11 @@ BankSms.pull=function(){if(!(window.AndroidBridge&&AndroidBridge.takeBankSms)||!
    if(s.transactions.some(t=>t.smsKey===k||(!t.voided&&p.ref&&t.reference===p.ref&&t.amountPaisa===p.amount)))return;
    if(sameAlert(s,p,m))return;
    const d=new Date(m.at||Date.now()),date=U.fromDate(d)<=U.today()?U.fromDate(d):U.today(),id=U.uid('tx'),acct=p.acct,base={id,amountPaisa:p.amount,date,reference:p.ref,source:'sms-auto',smsKey:k,smsBank:String(m.from||p.bank||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,20),smsAt:d.toISOString(),smsVia:m.via==='app'?'app':'sms',smsDir:p.kind==='atm'?'out':p.dir,sms:[{f:String(m.from||'').slice(0,40),v:m.via==='app'?'app':'sms',t:String(m.body||'').slice(0,1500),a:d.toISOString()}],createdAt:now};
+   if(typeof smsAuto9==='function'&&smsAuto9(s,p,m,base,made))return;
    if(p.kind==='atm'){s.transactions.push(Object.assign(base,{type:'transfer',from:acct,to:'cash',method:'',loanId:null,personId:null,note:'ATM cash'+(p.bank?' ('+p.bank.toUpperCase()+')':'')}));audit('create','transaction',id,`Bank SMS: ATM cash ${fmtMoney(p.amount)}`);made.push(base);return;}
    const cat=this.catFor(p.dir,m.body),t=Object.assign(base,{type:p.dir==='in'?'income':'expense',category:cat,method:ACCT_OF[acct],note:p.party?(p.dir==='in'?'From ':'To ')+p.party:(p.bank?p.bank.toUpperCase()+' SMS':'Bank SMS')});
    s.transactions.push(t);audit('create','transaction',id,`Bank SMS: ${p.dir==='in'?'money in':'money out'} ${fmtMoney(p.amount)}`);made.push(t);});moved=pairMoves(s);});
+ try{if(typeof auto9After==='function')auto9After(fresh);if(typeof auto9Sheet==='function')setTimeout(auto9Sheet,700);}catch(e){console.error(e);}
  if(made.length){render();toast(`${made.length} bank SMS added${moved?`, ${moved} matched as a move between your accounts`:''}. Check them in History.`,'success');budgetAfter(made.filter(t=>t.type==='expense'));made.forEach(t=>{if(t.type==='expense')checkOdd(t);});}};
 /* categories learned from your corrections come first */
 const _catFor=BankSms.catFor.bind(BankSms);
@@ -113,7 +115,7 @@ function openBkPw(){const has=!!BKPW();const el=Sheet.open('Backup password',`<p
 /* ---------------- 1. Shared khata link ---------------- */
 const SHARE_API='https://firestore.googleapis.com/v1/projects/mehar-finance-app/databases/(default)/documents/shares/';
 const SHARE_URL=t=>'https://mehar-finance-app.web.app/k.html#'+t;
-function shareData(l){const b=info(l).b,rows=S.transactions.filter(t=>t.loanId===l.id&&!t.voided).sort((a,c)=>a.date<c.date?-1:1).map(t=>({d:t.date,t:txLabel(t,l),k:t.type,n:t.note||'',a:t.amountPaisa,s:owedEffect(t)>0?1:-1}));
+function shareData(l){const b=info(l).b,rows=S.transactions.filter(t=>t.loanId===l.id&&!t.voided).sort((a,c)=>a.date<c.date?-1:1).map(t=>({d:t.date,t:txLabel(t,l),k:t.type,n:t.note||'',a:t.amountPaisa,s:owedEffect(t)>0?1:-1,i:(t.type==='principal'||t.type==='advance')?t.id:undefined,c:t.peerAck||undefined}));
  return {v:1,owner:S.settings.userName||'Mehar Finance user',who:counterparty(l),dir:l.direction,given:b.original+b.advances,back:b.repaid+b.chargesPaid,charges:b.interest+b.fees,owed:Math.max(0,b.totalOwed),rows,pay:typeof payForShare==='function'?payForShare(l):[],updated:new Date().toISOString()};}
 async function shareCall(tok,method,body){const u=MFCloud.user();if(!u)throw new Error('Sign in first');const id=await u.getIdToken(),q=method==='PATCH'?'?updateMask.fieldPaths=owner&updateMask.fieldPaths=data&updateMask.fieldPaths=at':'';
  const r=await fetch(SHARE_API+tok+q,{method,headers:{'Authorization':'Bearer '+id,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});if(!r.ok&&!(method==='DELETE'&&r.status===404))throw new Error('Could not reach the cloud ('+r.status+')');return method==='GET'?r.json():null;}

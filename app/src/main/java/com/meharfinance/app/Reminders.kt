@@ -100,7 +100,10 @@ object Reminders {
             val text = item.optString("sms")
             val fresh = late < 3 * HOUR && now - lastOpen < 35 * DAY
             // The SMS is never sent by the app: the alert opens the messages app with it written.
-            if (phone.isNotEmpty() && text.isNotEmpty() && fresh) notify(context, item.optString("id"), item.optString("title"), "Tap to open your messages. The SMS is ready, just press send.", item.optString("href"), "", phone, text)
+            if (phone.isNotEmpty() && text.isNotEmpty() && fresh && item.optBoolean("auto") &&
+                AutoSms.send(context, item.optString("id"), phone, text, item.optString("who"), item.optString("href"))) {
+                // Sent by itself; "SMS sent" or "not sent" is shown when the network answers.
+            } else if (phone.isNotEmpty() && text.isNotEmpty() && fresh) notify(context, item.optString("id"), item.optString("title"), "Tap to open your messages. The SMS is ready, just press send.", item.optString("href"), "", phone, text)
             else notify(context, item.optString("id"), item.optString("title"), item.optString("text"), item.optString("href"), item.optString("wa"))
         }
         schedule(context)
