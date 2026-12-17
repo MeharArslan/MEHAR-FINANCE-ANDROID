@@ -33,9 +33,27 @@ class BankSmsReceiver : BroadcastReceiver() {
         private val AMOUNT = Regex("(?i)((rs|pkr|amt|amount)\\.?\\s*[:=]?\\s*[0-9][0-9,]*(\\.[0-9]{1,2})?|[0-9][0-9,]{2,}(\\.[0-9]{1,2})?\\s*(rs|pkr))")
         private val ACTION = Regex("(?i)(credit|debit|received|sent|transfer|withdr|deposit|paid|purchase|cash ?in|cash ?out|deducted|ibft|raast|funds|atm|pos |payment|charged|refund|reversed|txn|transaction|bill|due)")
         private val SECRET = Regex("(?i)(otp|one.time|password|pin code|verification code|do not share|activation code)")
-        private val ASK = Regex("(?i)(apply now|get loan|win |offer|discount|% off|click here|download app)")
+        private val ASK = Regex("(?i)(cash ?back|offer|discount|% off|reward|bonus|\\bwin\\b|jeet|lucky|promo|chance|apply now|get loan|click here|download app|subscribe|ya zyada|ya ziada|up ?to rs|t&c|terms apply|limited time)")
+        private val DONE = Regex("(?i)(debited|credited|received|has been|sent to|transferred|withdrawn|charged|deducted|paid (to|at|for)|deposited|successful)")
 
-        fun isMoney(body: String): Boolean = AMOUNT.containsMatchIn(body) && ACTION.containsMatchIn(body) && !SECRET.containsMatchIn(body) && !ASK.containsMatchIn(body)
+        fun isMoney(body: String): Boolean = AMOUNT.containsMatchIn(body) && ACTION.containsMatchIn(body) && !SECRET.containsMatchIn(body) &&
+            (!ASK.containsMatchIn(body) || DONE.containsMatchIn(body))
+
+        /** Accounts the person marked as not theirs (a name like "ATIF ALI" or an ending like "*0863"). */
+        fun isIgnored(context: Context, body: String): Boolean {
+            val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("ignore", "[]") ?: "[]"
+            val list = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+            val low = body.lowercase()
+            for (i in 0 until list.length()) {
+                val k = list.optString(i).trim().lowercase()
+                if (k.length >= 3 && low.contains(k)) return true
+            }
+            return false
+        }
+
+        fun setIgnore(context: Context, json: String) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("ignore", json).apply()
+        }
 
         fun setOn(context: Context, on: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on", on).apply()
@@ -49,6 +67,7 @@ class BankSmsReceiver : BroadcastReceiver() {
         @Synchronized
         fun add(context: Context, from: String, body: String, at: Long, quiet: Boolean = false, via: String = "sms") {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (isIgnored(context, body)) return
             val sig = body.replace(Regex("\\s+"), " ").trim().hashCode().toString()
             val seen = try { JSONArray(prefs.getString("sigs", "[]")) } catch (_: Exception) { JSONArray() }
             for (i in 0 until seen.length()) if (seen.optString(i) == sig) return

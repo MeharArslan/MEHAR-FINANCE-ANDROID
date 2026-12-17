@@ -92,7 +92,7 @@ class MainActivity : Activity() {
         private const val APP_URL = "https://mehar-finance-app.web.app/"
         private const val LEGACY_URL = "file:///android_asset/legacy.html"
         private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-            "img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
             "https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
 
@@ -535,6 +535,12 @@ class MainActivity : Activity() {
             } catch (_: Throwable) {
                 js("window.MFOcr&&window.MFOcr(null)")
             }
+        }
+
+        /** Names and account endings whose bank messages are not the person's own. */
+        @JavascriptInterface
+        fun setSmsIgnore(json: String) {
+            BankSmsReceiver.setIgnore(applicationContext, json)
         }
 
         /** Bank app alerts (UBL Digital, JazzCash...) need notification access, given in phone settings. */
