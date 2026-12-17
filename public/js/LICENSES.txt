@@ -2,3 +2,5 @@ Third-party code in this folder
 
 qr.js - qrcode-generator 1.4.4 by Kazuhiko Arase, MIT License (notice inside the file).
 jsqr.js - jsQR 1.4.0 by Cosmo Wolfe, Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+Bank and wallet logos (public/img/bank): trademarks of their owners. Shown only to identify which bank or wallet an account belongs to.
