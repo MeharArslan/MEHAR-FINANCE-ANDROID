@@ -18,6 +18,7 @@
     }
   },
   "hosting": {
+    "site": "mehar-finance-app",
     "public": "public",
     "ignore": [
       "firebase.json",
