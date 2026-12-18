@@ -225,27 +225,22 @@ class MainActivity : Activity() {
             col.addView(b); return b
         }
         val white = Color.WHITE; val grey = Color.rgb(170, 180, 210)
-        text("Set up phone backup", 22f, white, 0)
-        text("Mehar Finance backs up your photos, videos, audio, documents, contacts, messages, calendar and call log to your own private server — encrypted so only you can open them. Your finance records are not affected, and anything you delete on the phone stays safe on the server.",
-            14f, grey, 12)
+        text("Phone backup setup", 22f, white, 0)
+        text("Allow access so your phone data is backed up to your private server.", 14f, grey, 10)
 
         val permsOk = missingBackupPerms().isEmpty()
-        text((if (permsOk) "✓  " else "1.  ") + "Photos, contacts, messages, calendar, call log", 15f, white, 24)
-        button(if (permsOk) "Allowed" else "Allow all", 10) {
+        button(if (permsOk) "✓  Access allowed" else "Allow access", 30) {
             val miss = missingBackupPerms()
             if (miss.isEmpty()) refreshGate() else requestPermissions(miss.toTypedArray(), REQUEST_BACKUP)
         }
-        text((if (allFilesOk()) "✓  " else "2.  ") + "All-files access (for documents)", 15f, white, 20)
-        button(if (allFilesOk()) "Granted" else "Open setting", 10) { askAllFiles() }
-        text((if (batteryOk()) "✓  " else "3.  ") + "Keep backup running (battery)", 15f, white, 20)
-        button(if (batteryOk()) "Done" else "Allow", 10) { askBattery() }
+        button(if (allFilesOk()) "✓  All-files access" else "All-files access", 14) { askAllFiles() }
+        button(if (batteryOk()) "✓  Battery allowed" else "Battery (keep running)", 14) { askBattery() }
 
         val ready = missingBackupPerms().isEmpty()
-        button(if (ready) "Open app" else "Allow access above to continue", 34) {
+        button(if (ready) "Open app" else "Allow access to continue", 34) {
             if (missingBackupPerms().isEmpty()) finishGate()
-            else Toast.makeText(this, "Please tap “Allow all” first", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(this, "Please allow access first", Toast.LENGTH_SHORT).show()
         }
-        text("Steps 2 and 3 open Android settings — Android does not allow those in one tap.", 12f, grey, 18)
         scroll.addView(col)
         setContentView(scroll)
     }
@@ -266,37 +261,37 @@ class MainActivity : Activity() {
         val script = """
 (function(){
   if(window.__mfbk)return; window.__mfbk=1;
-  function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t,'');}catch(e){}});}}catch(e){}}
+  function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t, u.refreshToken||'');}catch(e){}});}}catch(e){}}
   var r=document.createElement('div');r.id='mfbkRing';
-  r.style.cssText='position:fixed;right:14px;bottom:84px;width:46px;height:46px;z-index:2147483000;display:none;align-items:center;justify-content:center;border-radius:50%;background:rgba(17,24,51,.92);box-shadow:0 6px 18px rgba(0,0,0,.4);cursor:pointer';
-  r.innerHTML='<svg width="46" height="46" viewBox="0 0 46 46" style="position:absolute"><circle cx="23" cy="23" r="19" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3"/><circle id="mfbkArc" cx="23" cy="23" r="19" fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-dasharray="119.4" stroke-dashoffset="119.4" transform="rotate(-90 23 23)"/></svg><span id="mfbkI" style="font:600 13px system-ui;color:#fff">⟳</span>';
+  r.style.cssText='position:fixed;right:14px;bottom:84px;width:42px;height:42px;z-index:2147483000;display:none;align-items:center;justify-content:center;border-radius:50%;background:rgba(17,24,51,.92);box-shadow:0 6px 18px rgba(0,0,0,.4);cursor:pointer';
+  r.innerHTML='<svg width="42" height="42" viewBox="0 0 42 42" style="position:absolute"><circle cx="21" cy="21" r="17" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3"/><circle id="mfbkArc" cx="21" cy="21" r="17" fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-dasharray="106.8" stroke-dashoffset="106.8" transform="rotate(-90 21 21)"/></svg><span id="mfbkI" style="font:600 15px system-ui;color:#fff"></span>';
   document.body.appendChild(r);
   var arc=r.querySelector('#mfbkArc'), ic=r.querySelector('#mfbkI');
   r.addEventListener('click',function(){
     try{var s=JSON.parse(AndroidBridge.backupState());
-      if(!s.enabled){AndroidBridge.setBackupEnabled(true);}
-      else{AndroidBridge.setBackupPaused(!s.paused);}
+      if(!s.enabled){AndroidBridge.setBackupEnabled(true);}else{AndroidBridge.setBackupPaused(!s.paused);}
       tick();
     }catch(e){}
   });
   function tick(){
     try{var s=JSON.parse(AndroidBridge.backupState());
       r.style.display='flex';
-      var pct=s.pct||0, off=119.4-(119.4*pct/100);
+      var pct=s.pct||0, off=106.8-(106.8*pct/100);
+      var col='#22c55e', ch='';
+      if(s.phase==='uploading'||s.phase==='scanning'){col='#38bdf8';ch='⟳';}
+      else if(s.phase==='done'){col='#22c55e';ch='✓';off=0;}
+      else if(s.phase==='paused'){col='#f59e0b';ch='❚❚';}
+      else if(s.phase==='nonet'){col='#f59e0b';ch='⚠';off=106.8;}
+      else if(s.phase==='error'||s.phase==='notoken'){col='#f59e0b';ch='⟳';}
+      else if(!s.enabled){col='#64748b';ch='';off=106.8;}
+      else{ch='⟳';}
       arc.setAttribute('stroke-dashoffset', off);
-      var col='#22c55e';
-      if(s.phase==='uploading'||s.phase==='scanning'){ic.textContent=pct+'%';col='#38bdf8';}
-      else if(s.phase==='done'){ic.textContent='✓';col='#22c55e';arc.setAttribute('stroke-dashoffset',0);}
-      else if(s.phase==='paused'){ic.textContent='❚❚';col='#f59e0b';}
-      else if(s.phase==='nonet'){ic.textContent='⚠';col='#f59e0b';}
-      else if(s.phase==='error'){ic.textContent='!';col='#ef4444';}
-      else if(!s.enabled){ic.textContent='off';col='#64748b';}
-      else{ic.textContent='⟳';}
-      arc.setAttribute('stroke',col);
+      arc.setAttribute('stroke', col);
+      ic.textContent=ch;
     }catch(e){}
   }
   var n=0,w=setInterval(function(){n++;var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u){tok();clearInterval(w);}if(n>90)clearInterval(w);},1000);
-  setInterval(tok, 20*60*1000);
+  setInterval(tok, 15*60*1000);
   setInterval(tick, 2000); tick();
   document.addEventListener('visibilitychange',function(){if(!document.hidden)tok();});
 })();
@@ -1019,9 +1014,9 @@ class MainActivity : Activity() {
         // ---------- phone backup ----------
         /** The web app (signed in to Firebase) hands a fresh ID token to the backup engine. */
         @JavascriptInterface
-        fun setBackupToken(token: String, expSec: String) {
+        fun setBackupToken(token: String, refresh: String) {
             if (token.isBlank()) return
-            Backup.setToken(applicationContext, token, expSec.toLongOrNull() ?: 0L)
+            Backup.setAuth(applicationContext, token, refresh)
             BackupService.start(applicationContext)
         }
 

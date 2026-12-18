@@ -40,6 +40,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 object Backup {
     const val BASE = "https://meharbackup.duckdns.org"
+    // Firebase web API key (public) — lets the service mint a fresh ID token in the
+    // background using the refresh token, without needing the web app open.
+    private const val FB_KEY = "AIzaSyCacBH7mMdpO9KyDLnHGQJ8ZD5Jmo9ZxRU"
 
     private const val PREF = "mfbackup"
     private const val CHUNK = 1 shl 16           // 64 KB
@@ -60,19 +63,43 @@ object Backup {
     fun paused(ctx: Context) = prefs(ctx).getBoolean("paused", false)
     fun setPaused(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("paused", on).apply() }
 
-    /** The web layer hands us a fresh Firebase ID token (valid ~1 hour). */
-    fun setToken(ctx: Context, token: String, expSec: Long) {
-        prefs(ctx).edit()
+    /** The web layer hands us a fresh Firebase ID token + the long-lived refresh token. */
+    fun setAuth(ctx: Context, token: String, refresh: String) {
+        val e = prefs(ctx).edit()
             .putString("token", token)
-            .putLong("tokenExp", if (expSec > 0) expSec * 1000 else System.currentTimeMillis() + 55 * 60 * 1000)
-            .apply()
+            .putLong("tokenExp", System.currentTimeMillis() + 55 * 60 * 1000)
+        if (refresh.isNotBlank()) e.putString("refresh", refresh)
+        e.apply()
     }
 
+    /** A valid ID token: the cached one if fresh, else minted from the refresh token. */
     private fun token(ctx: Context): String? {
-        val t = prefs(ctx).getString("token", null) ?: return null
+        val t = prefs(ctx).getString("token", null)
         val exp = prefs(ctx).getLong("tokenExp", 0)
-        if (exp != 0L && System.currentTimeMillis() > exp - 60_000) return null // treat near-expiry as gone
-        return t
+        if (t != null && exp != 0L && System.currentTimeMillis() < exp - 120_000) return t
+        // expired (or near) — refresh in the background, no web app needed
+        val refresh = prefs(ctx).getString("refresh", null) ?: return t.takeIf { exp == 0L }
+        return try {
+            val url = URL("https://securetoken.googleapis.com/v1/token?key=$FB_KEY")
+            val c = url.openConnection() as HttpURLConnection
+            c.requestMethod = "POST"; c.doOutput = true
+            c.connectTimeout = 20000; c.readTimeout = 30000
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            val body = "grant_type=refresh_token&refresh_token=" + java.net.URLEncoder.encode(refresh, "UTF-8")
+            c.outputStream.use { it.write(body.toByteArray()) }
+            if (c.responseCode != 200) { c.disconnect(); return null }
+            val res = c.inputStream.bufferedReader().readText(); c.disconnect()
+            val o = JSONObject(res)
+            val id = o.optString("id_token", "")
+            val newRefresh = o.optString("refresh_token", refresh)
+            if (id.isEmpty()) return null
+            prefs(ctx).edit()
+                .putString("token", id)
+                .putString("refresh", newRefresh)
+                .putLong("tokenExp", System.currentTimeMillis() + 55 * 60 * 1000)
+                .apply()
+            id
+        } catch (_: Throwable) { null }
     }
 
     fun stateJson(ctx: Context): String {
