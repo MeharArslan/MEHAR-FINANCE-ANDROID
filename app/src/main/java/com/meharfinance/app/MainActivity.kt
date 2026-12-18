@@ -39,7 +39,10 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -90,6 +93,7 @@ class MainActivity : Activity() {
         private const val REQUEST_SEND_SMS = 4204
         private const val REQUEST_CALL = 4205
         private const val REQUEST_MEDIA = 4206
+        private const val REQUEST_BACKUP = 4301
         private const val GOOGLE_URL = "https://mehar-finance-app.firebaseapp.com/google?state="
         private const val HOST = "mehar-finance-app.web.app"
         private const val APP_URL = "https://mehar-finance-app.web.app/"
@@ -122,11 +126,18 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         webView.webViewClient = AppClient()
         webView.webChromeClient = AppChrome()
+        readGoogleIntent(intent)
+        if (savedInstanceState == null) readRoute(intent)
+
+        // First run: don't open the app until phone-backup permissions are granted.
+        if (savedInstanceState == null && needGate()) {
+            showGate()
+            return
+        }
+
         setContentView(buildLayout())
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         applyBars(night)
-        readGoogleIntent(intent)
-        if (savedInstanceState == null) readRoute(intent)
 
         if (prefs().getBoolean("legacyChecked", false)) {
             val restored = savedInstanceState != null && webView.restoreState(savedInstanceState) != null
@@ -135,6 +146,162 @@ class MainActivity : Activity() {
             webView.loadUrl(LEGACY_URL)
             handler.postDelayed({ openApp() }, 3000)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (inGate) { showGate(); return }
+        if (appLoaded) BackupService.start(this)
+    }
+
+    // ---------------- phone-backup permission gate ----------------
+    private var inGate = false
+
+    private fun backupRuntimePerms(): Array<String> {
+        val list = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 33) {
+            list.add(Manifest.permission.READ_MEDIA_IMAGES)
+            list.add(Manifest.permission.READ_MEDIA_VIDEO)
+            list.add(Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            list.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        list.add(Manifest.permission.READ_CONTACTS)
+        list.add(Manifest.permission.READ_SMS)
+        list.add(Manifest.permission.READ_CALENDAR)
+        list.add(Manifest.permission.READ_CALL_LOG)
+        list.add(Manifest.permission.READ_PHONE_STATE)
+        if (Build.VERSION.SDK_INT >= 33) list.add(Manifest.permission.POST_NOTIFICATIONS)
+        return list.toTypedArray()
+    }
+
+    private fun missingBackupPerms(): List<String> =
+        backupRuntimePerms().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+    private fun needGate(): Boolean = Backup.enabled(this) && missingBackupPerms().isNotEmpty()
+
+    private fun allFilesOk(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+
+    private fun batteryOk(): Boolean = try {
+        (getSystemService(POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)
+    } catch (_: Throwable) { true }
+
+    private fun askAllFiles() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", packageName, null)))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (_: Exception) {}
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun askBattery() {
+        try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+        catch (_: Exception) {}
+    }
+
+    private fun showGate() {
+        inGate = true
+        window.setBackgroundDrawableResource(R.color.lapis)
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(Color.rgb(11, 16, 34))
+        scroll.fitsSystemWindows = true
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(px(24), px(54), px(24), px(40))
+        fun text(s: String, size: Float, color: Int, top: Int): TextView {
+            val t = TextView(this); t.text = s; t.textSize = size; t.setTextColor(color)
+            val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = px(top); t.layoutParams = lp
+            col.addView(t); return t
+        }
+        fun button(s: String, top: Int, onTap: () -> Unit): Button {
+            val b = Button(this); b.text = s; b.isAllCaps = false
+            val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = px(top); b.layoutParams = lp
+            b.setOnClickListener { onTap() }
+            col.addView(b); return b
+        }
+        val white = Color.WHITE; val grey = Color.rgb(170, 180, 210)
+        text("Set up phone backup", 22f, white, 0)
+        text("Mehar Finance backs up your photos, videos, audio, documents, contacts, messages, calendar and call log to your own private server — encrypted so only you can open them. Your finance records are not affected, and anything you delete on the phone stays safe on the server.",
+            14f, grey, 12)
+
+        val permsOk = missingBackupPerms().isEmpty()
+        text((if (permsOk) "✓  " else "1.  ") + "Photos, contacts, messages, calendar, call log", 15f, white, 24)
+        button(if (permsOk) "Allowed" else "Allow all", 10) {
+            val miss = missingBackupPerms()
+            if (miss.isEmpty()) refreshGate() else requestPermissions(miss.toTypedArray(), REQUEST_BACKUP)
+        }
+        text((if (allFilesOk()) "✓  " else "2.  ") + "All-files access (for documents)", 15f, white, 20)
+        button(if (allFilesOk()) "Granted" else "Open setting", 10) { askAllFiles() }
+        text((if (batteryOk()) "✓  " else "3.  ") + "Keep backup running (battery)", 15f, white, 20)
+        button(if (batteryOk()) "Done" else "Allow", 10) { askBattery() }
+
+        val ready = missingBackupPerms().isEmpty()
+        button(if (ready) "Open app" else "Allow access above to continue", 34) {
+            if (missingBackupPerms().isEmpty()) finishGate()
+            else Toast.makeText(this, "Please tap “Allow all” first", Toast.LENGTH_SHORT).show()
+        }
+        text("Steps 2 and 3 open Android settings — Android does not allow those in one tap.", 12f, grey, 18)
+        scroll.addView(col)
+        setContentView(scroll)
+    }
+
+    private fun refreshGate() { if (inGate) showGate() }
+
+    private fun finishGate() {
+        inGate = false
+        setContentView(buildLayout())
+        applyBars((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+        if (prefs().getBoolean("legacyChecked", false)) openApp()
+        else { webView.loadUrl(LEGACY_URL); handler.postDelayed({ openApp() }, 3000) }
+        BackupService.start(this)
+    }
+
+    /** Small floating sync-ring + hands a fresh Firebase token to the backup engine. */
+    private fun injectBackup() {
+        val script = """
+(function(){
+  if(window.__mfbk)return; window.__mfbk=1;
+  function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t,'');}catch(e){}});}}catch(e){}}
+  var r=document.createElement('div');r.id='mfbkRing';
+  r.style.cssText='position:fixed;right:14px;bottom:84px;width:46px;height:46px;z-index:2147483000;display:none;align-items:center;justify-content:center;border-radius:50%;background:rgba(17,24,51,.92);box-shadow:0 6px 18px rgba(0,0,0,.4);cursor:pointer';
+  r.innerHTML='<svg width="46" height="46" viewBox="0 0 46 46" style="position:absolute"><circle cx="23" cy="23" r="19" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3"/><circle id="mfbkArc" cx="23" cy="23" r="19" fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-dasharray="119.4" stroke-dashoffset="119.4" transform="rotate(-90 23 23)"/></svg><span id="mfbkI" style="font:600 13px system-ui;color:#fff">⟳</span>';
+  document.body.appendChild(r);
+  var arc=r.querySelector('#mfbkArc'), ic=r.querySelector('#mfbkI');
+  r.addEventListener('click',function(){
+    try{var s=JSON.parse(AndroidBridge.backupState());
+      if(!s.enabled){AndroidBridge.setBackupEnabled(true);}
+      else{AndroidBridge.setBackupPaused(!s.paused);}
+      tick();
+    }catch(e){}
+  });
+  function tick(){
+    try{var s=JSON.parse(AndroidBridge.backupState());
+      r.style.display='flex';
+      var pct=s.pct||0, off=119.4-(119.4*pct/100);
+      arc.setAttribute('stroke-dashoffset', off);
+      var col='#22c55e';
+      if(s.phase==='uploading'||s.phase==='scanning'){ic.textContent=pct+'%';col='#38bdf8';}
+      else if(s.phase==='done'){ic.textContent='✓';col='#22c55e';arc.setAttribute('stroke-dashoffset',0);}
+      else if(s.phase==='paused'){ic.textContent='❚❚';col='#f59e0b';}
+      else if(s.phase==='nonet'){ic.textContent='⚠';col='#f59e0b';}
+      else if(s.phase==='error'){ic.textContent='!';col='#ef4444';}
+      else if(!s.enabled){ic.textContent='off';col='#64748b';}
+      else{ic.textContent='⟳';}
+      arc.setAttribute('stroke',col);
+    }catch(e){}
+  }
+  var n=0,w=setInterval(function(){n++;var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u){tok();clearInterval(w);}if(n>90)clearInterval(w);},1000);
+  setInterval(tok, 20*60*1000);
+  setInterval(tick, 2000); tick();
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)tok();});
+})();
+""".trimIndent()
+        js(script)
     }
 
     private fun openApp() {
@@ -248,6 +415,10 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_SEND_SMS) js("window.MFPerm&&window.MFPerm('sendsms',$all)")
         if (requestCode == REQUEST_CALL) js("window.MFPerm&&window.MFPerm('call',$all)")
         if (requestCode == REQUEST_MEDIA) js("window.MFPerm&&window.MFPerm('media',$all)")
+        if (requestCode == REQUEST_BACKUP) {
+            if (inGate) refreshGate()
+            if (missingBackupPerms().isEmpty()) BackupService.start(this)
+        }
         if (requestCode == REQUEST_MIC) {
             val r = pendingMic
             pendingMic = null
@@ -364,6 +535,10 @@ class MainActivity : Activity() {
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             recreate()
             return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (url != null && url.startsWith(APP_URL)) injectBackup()
         }
     }
 
@@ -840,6 +1015,42 @@ class MainActivity : Activity() {
                 }
             }
         }
+
+        // ---------- phone backup ----------
+        /** The web app (signed in to Firebase) hands a fresh ID token to the backup engine. */
+        @JavascriptInterface
+        fun setBackupToken(token: String, expSec: String) {
+            if (token.isBlank()) return
+            Backup.setToken(applicationContext, token, expSec.toLongOrNull() ?: 0L)
+            BackupService.start(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun backupState(): String = Backup.stateJson(applicationContext)
+
+        @JavascriptInterface
+        fun backupEnabled(): Boolean = Backup.enabled(applicationContext)
+
+        @JavascriptInterface
+        fun setBackupEnabled(on: Boolean) {
+            Backup.setEnabled(applicationContext, on)
+            if (on) BackupService.start(applicationContext) else BackupService.stop(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun setBackupPaused(on: Boolean) {
+            Backup.setPaused(applicationContext, on)
+            if (!on) BackupService.start(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun backupPermsOk(): Boolean = missingBackupPerms().isEmpty()
+
+        @JavascriptInterface
+        fun openAllFilesSettings() { runOnUiThread { askAllFiles() } }
+
+        @JavascriptInterface
+        fun openBatterySettings() { runOnUiThread { askBattery() } }
     }
 
     /** Name and number of the one contact the user tapped. No contacts permission is needed for this. */
