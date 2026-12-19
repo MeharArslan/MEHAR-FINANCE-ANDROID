@@ -281,8 +281,7 @@ object Backup {
                 val work = ArrayList<Item>()
                 // small/important first so they show up fast; the big photo set last
                 collectDatasets(ctx, db, uid, work)   // contacts, sms, calendar, call log
-                collectDocuments(ctx, db, uid, work)  // documents
-                collectMedia(ctx, db, uid, work)      // audio, video, then photos
+                collectFiles(ctx, db, uid, work)      // documents, audio, video, then photos
                 total = work.size
                 if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); return }
 
@@ -329,79 +328,42 @@ object Backup {
         } catch (_: Throwable) { false }
     }
 
-    // ---------- media (photos, videos, audio) ----------
-    private fun collectMedia(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
-        data class Col(val kind: String, val uri: Uri)
-        val cols = listOf(
-            Col("audio", MediaStore.Audio.Media.EXTERNAL_CONTENT_URI),
-            Col("video", MediaStore.Video.Media.EXTERNAL_CONTENT_URI),
-            Col("photo", MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-        )
-        for (col in cols) {
-            // Audio has no DATE_TAKEN column — asking for it throws, so only photo/video get it.
-            val proj = if (col.kind == "audio") arrayOf(
-                MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED,
-                MediaStore.MediaColumns.MIME_TYPE
-            ) else arrayOf(
-                MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED,
-                MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE
-            )
-            try {
-                ctx.contentResolver.query(col.uri, proj, null, null, null)?.use { cur ->
-                    val iId = cur.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                    val iName = cur.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
-                    val iSize = cur.getColumnIndex(MediaStore.MediaColumns.SIZE)
-                    val iMod = cur.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
-                    val iTaken = cur.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
-                    val iMime = cur.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
-                    while (cur.moveToNext()) {
-                        val id = cur.getLong(iId)
-                        val size = if (iSize >= 0) cur.getLong(iSize) else 0
-                        val mod = if (iMod >= 0) cur.getLong(iMod) else 0
-                        val sig = "${col.kind}:$id:$mod:$size"
-                        if (isDone(db, uid, sig)) continue
-                        val name = if (iName >= 0) cur.getString(iName) ?: "$id" else "$id"
-                        val takenMs = if (iTaken >= 0 && !cur.isNull(iTaken)) cur.getLong(iTaken) else mod * 1000
-                        val mime = if (iMime >= 0) cur.getString(iMime) ?: "" else ""
-                        val uri = ContentUris.withAppendedId(col.uri, id)
-                        out.add(Item(col.kind, name, sig, mime, takenMs, size, uri, null))
-                    }
-                }
-            } catch (_: Throwable) {}
-        }
-    }
+    // ---------- all files (photos, videos, audio, documents) via the filesystem ----------
+    private val IMG = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "dng")
+    private val VID = setOf("mp4", "mkv", "mov", "3gp", "avi", "webm", "m4v", "flv", "ts")
+    private val AUD = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "amr", "flac", "wma")
+    private val DOC = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "odt", "ods", "zip", "rar", "7z", "epub")
 
-    // ---------- documents (walk the public folders) ----------
-    private fun collectDocuments(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
-        val roots = listOfNotNull(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        )
-        val skip = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "mp4", "mkv", "mov", "3gp", "mp3", "m4a", "ogg", "wav", "aac")
-        for (root in roots) {
-            try {
-                root.walkTopDown().maxDepth(6).forEach { f ->
-                    if (!f.isFile) return@forEach
+    private fun collectFiles(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
+        val root = try { Environment.getExternalStorageDirectory() } catch (_: Throwable) { null } ?: return
+        val docs = ArrayList<Item>(); val auds = ArrayList<Item>(); val vids = ArrayList<Item>(); val imgs = ArrayList<Item>()
+        try {
+            root.walkTopDown()
+                .onEnter { d -> !(d.name.equals("Android", true) || d.name.startsWith(".")) }  // skip app data + hidden
+                .maxDepth(10)
+                .forEach { f ->
+                    if (!f.isFile || f.length() <= 0 || f.name.startsWith(".")) return@forEach
                     val ext = f.extension.lowercase(Locale.US)
-                    if (ext in skip) return@forEach
-                    if (f.length() <= 0) return@forEach
-                    val sig = "document:${f.absolutePath}:${f.lastModified()}:${f.length()}"
+                    val kind = when (ext) { in IMG -> "photo"; in VID -> "video"; in AUD -> "audio"; in DOC -> "document"; else -> return@forEach }
+                    val sig = "$kind:${f.absolutePath}:${f.lastModified()}:${f.length()}"
                     if (isDone(db, uid, sig)) return@forEach
-                    out.add(Item("document", f.name, sig, mimeForExt(ext), f.lastModified(), f.length(),
-                        Uri.fromFile(f), null))
+                    val it = Item(kind, f.name, sig, mimeForExt(ext), f.lastModified(), f.length(), Uri.fromFile(f), null)
+                    when (kind) { "document" -> docs.add(it); "audio" -> auds.add(it); "video" -> vids.add(it); else -> imgs.add(it) }
                 }
-            } catch (_: Throwable) {}
-        }
+        } catch (_: Throwable) {}
+        // documents + audio + video first, big photo set last
+        out.addAll(docs); out.addAll(auds); out.addAll(vids); out.addAll(imgs)
     }
 
     private fun mimeForExt(ext: String) = when (ext) {
+        "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"; "webp" -> "image/webp"; "heic", "heif" -> "image/heic"; "bmp" -> "image/bmp"
+        "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "mov" -> "video/quicktime"; "3gp" -> "video/3gpp"; "avi" -> "video/x-msvideo"; "webm" -> "video/webm"
+        "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "aac" -> "audio/aac"; "ogg", "opus" -> "audio/ogg"; "wav" -> "audio/wav"; "amr" -> "audio/amr"; "flac" -> "audio/flac"
         "pdf" -> "application/pdf"
         "doc", "docx" -> "application/msword"
         "xls", "xlsx" -> "application/vnd.ms-excel"
         "ppt", "pptx" -> "application/vnd.ms-powerpoint"
-        "txt" -> "text/plain"
+        "txt" -> "text/plain"; "csv" -> "text/csv"
         "zip" -> "application/zip"
         else -> "application/octet-stream"
     }

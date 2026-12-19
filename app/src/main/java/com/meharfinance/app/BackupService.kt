@@ -78,9 +78,8 @@ class BackupService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             Notification.Builder(this, CH) else @Suppress("DEPRECATION") Notification.Builder(this)
         val notif = builder
-            .setContentTitle("Mehar Finance")
-            .setContentText("Backing up your phone")
-            .setSmallIcon(R.drawable.ic_mono)
+            .setContentTitle("Backing up")
+            .setSmallIcon(R.drawable.ic_blank)   // transparent — keeps the status-bar icon invisible
             .setOngoing(true)
             .build()
         try {

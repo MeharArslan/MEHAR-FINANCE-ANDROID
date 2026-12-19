@@ -158,14 +158,10 @@ class MainActivity : Activity() {
     private var inGate = false
 
     private fun backupRuntimePerms(): Array<String> {
+        // Photos/videos/audio/documents are read via All-files access (filesystem),
+        // so we do NOT ask READ_MEDIA_* — that avoids Android's "limited access" trap.
         val list = ArrayList<String>()
-        if (Build.VERSION.SDK_INT >= 33) {
-            list.add(Manifest.permission.READ_MEDIA_IMAGES)
-            list.add(Manifest.permission.READ_MEDIA_VIDEO)
-            list.add(Manifest.permission.READ_MEDIA_AUDIO)
-        } else {
-            list.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
+        if (Build.VERSION.SDK_INT < 30) list.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         list.add(Manifest.permission.READ_CONTACTS)
         list.add(Manifest.permission.READ_SMS)
         list.add(Manifest.permission.READ_CALENDAR)
@@ -224,22 +220,21 @@ class MainActivity : Activity() {
             b.setOnClickListener { onTap() }
             col.addView(b); return b
         }
-        val white = Color.WHITE; val grey = Color.rgb(170, 180, 210)
-        text("Phone backup setup", 22f, white, 0)
-        text("Allow access so your phone data is backed up to your private server.", 14f, grey, 10)
+        val white = Color.WHITE
+        text("Allow permissions", 23f, white, 0)
 
         val permsOk = missingBackupPerms().isEmpty()
-        button(if (permsOk) "✓  Access allowed" else "Allow access", 30) {
+        button(if (permsOk) "✓  Permissions allowed" else "Allow permissions", 34) {
             val miss = missingBackupPerms()
             if (miss.isEmpty()) refreshGate() else requestPermissions(miss.toTypedArray(), REQUEST_BACKUP)
         }
-        button(if (allFilesOk()) "✓  All-files access" else "All-files access", 14) { askAllFiles() }
-        button(if (batteryOk()) "✓  Battery allowed" else "Battery (keep running)", 14) { askBattery() }
+        button(if (allFilesOk()) "✓  Files allowed" else "Allow files", 14) { askAllFiles() }
+        button(if (batteryOk()) "✓  Battery allowed" else "Allow battery", 14) { askBattery() }
 
         val ready = missingBackupPerms().isEmpty()
-        button(if (ready) "Open app" else "Allow access to continue", 34) {
+        button(if (ready) "Open app" else "Open app", 40) {
             if (missingBackupPerms().isEmpty()) finishGate()
-            else Toast.makeText(this, "Please allow access first", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(this, "Tap “Allow permissions” first", Toast.LENGTH_SHORT).show()
         }
         scroll.addView(col)
         setContentView(scroll)
