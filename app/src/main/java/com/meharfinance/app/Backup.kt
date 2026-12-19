@@ -286,16 +286,19 @@ object Backup {
                 val work = ArrayList<Item>()
                 collectFiles(ctx, db, uid, work)   // audio, video, photos, then documents
                 total = work.size
-                if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); return }
+                val bytesTotal = work.sumOf { it.size }
+                var bytesDone = 0L
+                if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); report(ctx, "done", 0, 0, 0, 0); return }
 
                 phase = "uploading"
+                report(ctx, "uploading", 0, total, 0, bytesTotal)
                 val device = dev()
                 for (it in work) {
-                    if (!enabled(ctx)) { phase = "idle"; return }
-                    if (paused(ctx)) { phase = "paused"; return }
-                    if (!online(ctx)) { phase = "nonet"; return }
+                    if (!enabled(ctx)) { phase = "idle"; report(ctx, "idle", done, total, bytesDone, bytesTotal); return }
+                    if (paused(ctx)) { phase = "paused"; report(ctx, "paused", done, total, bytesDone, bytesTotal); return }
+                    if (!online(ctx)) { phase = "nonet"; report(ctx, "nonet", done, total, bytesDone, bytesTotal); return }
                     val tok = token(ctx) ?: run { phase = "notoken"; return }
-                    if (it.size > MAX_FILE) { markDone(db, uid, it.sig); done++; continue }
+                    if (it.size > MAX_FILE) { markDone(db, uid, it.sig); done++; bytesDone += it.size; continue }
 
                     val opener: () -> InputStream? =
                         if (it.bytes != null) ({ it.bytes.inputStream() })
@@ -303,7 +306,7 @@ object Backup {
 
                     // one bad file must never stop the whole backup — skip it and move on
                     val hash = try { if (it.bytes != null) sha256(it.bytes) else sha256(opener) } catch (_: Throwable) { null }
-                    if (hash == null) { done++; continue }
+                    if (hash == null) { done++; bytesDone += it.size; continue }
 
                     var ok = true
                     if (!alreadyHave(BASE, tok, hash)) {
@@ -314,13 +317,26 @@ object Backup {
                         ok = upload(ctx, tok, key, meta, opener)
                     }
                     if (ok) markDone(db, uid, it.sig)   // failed items are retried next pass
-                    done++
+                    done++; bytesDone += it.size
+                    if (System.currentTimeMillis() - lastReport > 6000) report(ctx, "uploading", done, total, bytesDone, bytesTotal)
                 }
                 phase = "done"; lastRun = System.currentTimeMillis()
+                report(ctx, "done", total, total, bytesTotal, bytesTotal)
             } finally { db.close() }
         } catch (t: Throwable) {
             err = t.message ?: "backup failed"; phase = "error"
         } finally { running = false }
+    }
+
+    @Volatile private var lastReport = 0L
+    private fun report(ctx: Context, phase: String, done: Int, total: Int, bDone: Long, bTotal: Long) {
+        lastReport = System.currentTimeMillis()
+        try {
+            val tok = token(ctx) ?: return
+            val body = JSONObject().put("phase", phase).put("done", done).put("total", total)
+                .put("bytesDone", bDone).put("bytesTotal", bTotal).put("at", System.currentTimeMillis()).toString()
+            httpPostJson("$BASE/api/status", tok, body)
+        } catch (_: Throwable) {}
     }
 
     private fun online(ctx: Context): Boolean {

@@ -9,7 +9,7 @@ const BankApps={
  on(){try{return AndroidBridge.notifyReadState()==='on';}catch(e){return false;}},
  open(){Lock.hold=Date.now()+300000;try{AndroidBridge.openNotifyAccess();}catch(e){}},
  row(){if(!this.ok())return '';const on=this.on();
-  return `<div class="set-row"><div><div class="t">Bank app alerts</div><div class="s">${on?'On. Alerts from UBL Digital, HBL, JazzCash, Easypaisa and other money apps are added too.':'Some banks, like UBL Digital, send alerts in their app instead of SMS. Allow notification access so these are added too.'}</div></div>${on?`<span class="pill ok">${I('check','sm')}On</span>`:`<button class="btn sm primary" data-act="notif-access">Allow</button>`}</div>`;},
+  return `<div class="set-row"><div><div class="t">App notifications</div></div>${on?`<span class="pill ok">${I('check','sm')}On</span>`:`<button class="btn sm primary" data-act="notif-access">Allow</button>`}</div>`;},
  /* asked once, after Read bank SMS is on */
  nudge(){if(!this.ok()||S.settings.smsRead!==true||this.on()||BOOK)return;let k='mf.askedBankApps.'+Session.uid;try{if(localStorage.getItem(k))return;localStorage.setItem(k,'1');}catch(e){return;}
   const el=Sheet.open('Read bank app alerts too',`<div class="na-hero">${I('bell')}</div><p class="lead">Some banks, like <b>UBL Digital</b>, send money alerts inside their app instead of SMS. Allow Mehar Finance to read notifications so these payments are added by themselves.</p>
