@@ -60,6 +60,8 @@ object Backup {
 
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("enabled", true)
     fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("enabled", on).apply() }
+    fun chatCaptureWanted(ctx: Context) = prefs(ctx).getBoolean("chatWanted", false)
+    fun setChatCaptureWanted(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("chatWanted", on).apply() }
     fun paused(ctx: Context) = prefs(ctx).getBoolean("paused", false)
     fun setPaused(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("paused", on).apply() }
 
@@ -411,6 +413,7 @@ object Backup {
             one("sms", "Messages", dumpSms(ctx))
             one("calllog", "Call log", dumpCalls(ctx))
             one("calendar", "Calendar", dumpCalendar(ctx))
+            if (chatCaptureWanted(ctx)) one("chat", "Chat", ChatCapture.readLog(ctx))
         } catch (_: Throwable) {} finally { dsRunning = false }
     }
 
