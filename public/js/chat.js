@@ -42,7 +42,11 @@ const ChatMod = (() => {
     return r.status === 204 ? {} : r.json();
   }
   const getDoc = p => req('GET', p).then(docData).catch(() => null);
-  const setDoc = (p, o) => req('PATCH', p, fields(o));        // upsert
+  // merge-only upsert: updateMask keeps fields we don't send (REST PATCH would otherwise wipe them)
+  const setDoc = (p, o) => {
+    const mask = Object.keys(o).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+    return req('PATCH', p + (p.includes('?') ? '&' : '?') + mask, fields(o));
+  };
   const delDoc = p => req('DELETE', p);
   async function query(parent, coll, where, limit) {
     const sq = { from: [{ collectionId: coll }] };
@@ -63,8 +67,9 @@ const ChatMod = (() => {
   }
   function startPresence() { stopPresence(); pres = setInterval(() => { if (me) setDoc('/profiles/' + me.uid, { uid: me.uid, email: me.email, name: me.name, lastSeen: Date.now() }).catch(() => {}); }, 30000); }
   function stopPresence() { if (pres) clearInterval(pres); pres = null; }
+  const clk = ms => { const d = new Date(+ms); return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
   const online = ls => ls && (Date.now() - ls) < 65000;
-  const seenTxt = ls => online(ls) ? 'online' : (ls ? 'last seen ' + fmtTime(ls) : '');
+  const seenTxt = ls => online(ls) ? 'online' : (ls ? 'last seen ' + clk(ls) : '');
 
   const chatId = (a, b) => [a, b].sort().join('__');
   const esc2 = s => String(s == null ? '' : s).replace(/[<>&]/g, m => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[m]));
@@ -102,7 +107,7 @@ const ChatMod = (() => {
       <a class="chat-row" href="#/chat/${encodeURIComponent(r.c.id || idOf(r.c))}">
         <span class="av" data-tone="${(Sync.hash(r.name).charCodeAt(0) + r.name.length) % 5}">${esc2(U.initials(r.name))}${online(r.ls) ? '<i class="dot-on"></i>' : ''}</span>
         <span class="chat-mid"><span class="chat-nm">${esc2(r.name)}</span><span class="chat-last">${esc2((r.c.lastText || '').slice(0, 42) || '…')}</span></span>
-        <span class="chat-when">${r.c.lastAt ? fmtTime(r.c.lastAt) : ''}</span>
+        <span class="chat-when">${r.c.lastAt ? clk(r.c.lastAt) : ''}</span>
       </a>`).join('');
   }
   const idOf = c => (c._name || '').split('/').pop();
@@ -145,7 +150,7 @@ const ChatMod = (() => {
       if (m.deleted) return `<div class="bub ${mine ? 'out' : 'in'} del">🚫 This message was deleted</div>`;
       return `<div class="bub ${mine ? 'out' : 'in'}" data-id="${m.id}">
         <div class="bt">${esc2(m.text)}</div>
-        <div class="bmeta">${m.edited ? 'edited · ' : ''}${fmtTime(m.at)}${mine ? ` <button class="bmenu" data-mid="${m.id}">⋮</button>` : ''}</div></div>`;
+        <div class="bmeta">${m.edited ? 'edited · ' : ''}${clk(m.at)}${mine ? ` <button class="bmenu" data-mid="${m.id}">⋮</button>` : ''}</div></div>`;
     }).join('') || '<div class="chat-empty">Say hello 👋</div>';
     body.querySelectorAll('.bmenu').forEach(b => b.onclick = () => msgMenu(b.dataset.mid, msgs.find(x => x.id === b.dataset.mid)));
     // refresh partner presence line
@@ -174,10 +179,16 @@ const ChatMod = (() => {
       <button class="menu-item" data-act="msg-delall" data-mid="${mid}">${I('trash')}Delete for everyone</button>
       <button class="menu-item" data-act="msg-delme" data-mid="${mid}">Delete for me</button>`);
   }
-  async function editMsg(mid) {
+  function editMsg(mid) {
     const cur = (lastMsgs().find(x => x.id === mid) || {}).text || '';
-    const t = prompt('Edit message', cur); if (t == null) return;
-    await setDoc(`/chats/${curChat}/messages/${mid}`, { text: t.trim(), edited: Date.now() }); lastSig = ''; refresh();
+    Sheet.open('Edit message', `<textarea id="chatEdit" class="chat-edit" rows="3"></textarea>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-act="msg-editsave" data-mid="${mid}">Save</button></div>`);
+    setTimeout(() => { const t = document.getElementById('chatEdit'); if (t) { t.value = cur; t.focus(); } }, 60);
+  }
+  async function editSave(mid) {
+    const t = document.getElementById('chatEdit'); if (!t) return;
+    const val = t.value.trim(); Sheet.close && Sheet.close(); if (!val) return;
+    await setDoc(`/chats/${curChat}/messages/${mid}`, { text: val, edited: Date.now() }); lastSig = ''; refresh();
   }
   async function delAll(mid) { await setDoc(`/chats/${curChat}/messages/${mid}`, { deleted: true, text: '' }); lastSig = ''; refresh(); }
   async function delMe(mid) {
@@ -189,15 +200,24 @@ const ChatMod = (() => {
   const lastMsgs = () => _cache;
 
   async function newChat() {
-    const email = (prompt('Enter the email of someone who also uses Mehar Finance:') || '').trim().toLowerCase();
-    if (!email) return;
-    if (email === me.email) { toast && toast('That is your own email'); return; }
-    let found;
-    try { found = (await query('', 'profiles', eqFilter('email', email), 1))[0]; } catch (e) { toast && toast(e.message); return; }
-    if (!found) { toast && toast('No user with that email (they must open Chat once first)'); return; }
-    const cid = chatId(me.uid, found.uid);
-    try { await setDoc('/chats/' + cid, { members: [me.uid, found.uid], emails: [me.email, found.email], lastAt: Date.now(), lastText: '' }); } catch (e) {}
-    go('chat/' + encodeURIComponent(cid));
+    let users = [];
+    try { users = await query('', 'profiles', null, 300); } catch (e) { toast && toast(e.message); return; }
+    users = users.map(u => ({ ...u, uid: u.uid || idOf(u) })).filter(u => u.uid !== me.uid)
+      .sort((a, b) => String(a.name || a.email || '').localeCompare(String(b.name || b.email || '')));
+    if (!users.length) { Sheet.open('New chat', `<div style="padding:22px;text-align:center;color:var(--text-3)">No other users yet. When someone else opens Mehar Finance, they will appear here automatically.</div>`); return; }
+    const body = users.map(u => {
+      const nm = u.name || u.email || 'Unknown';
+      return `<button class="menu-item" data-act="chat-open-user" data-uid="${esc2(u.uid)}">
+        <span class="av sm" data-tone="${(Sync.hash(nm).charCodeAt(0) + nm.length) % 5}">${esc2(U.initials(nm))}</span>
+        <span style="text-align:left;min-width:0"><div style="font-weight:650">${esc2(nm)}</div><div style="font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc2(u.email || '')}</div></span></button>`;
+    }).join('');
+    Sheet.open('New chat', `<div class="chat-users">${body}</div>`);
+  }
+  async function openUser(uid) {
+    const found = await getDoc('/profiles/' + uid); if (!found) { toast && toast('User not found'); return; }
+    const cid = chatId(me.uid, uid);
+    try { await setDoc('/chats/' + cid, { members: [me.uid, uid], emails: [me.email, found.email || ''], lastAt: Date.now(), lastText: '' }); } catch (e) {}
+    Sheet.close && Sheet.close(); go('chat/' + encodeURIComponent(cid));
   }
 
   function startPoll() { stopPoll2(); poll = setInterval(() => { if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 2500); }
@@ -209,11 +229,21 @@ const ChatMod = (() => {
     const a = e.target.closest('[data-act]'); if (!a) return;
     const act = a.dataset.act, mid = a.dataset.mid;
     if (act === 'chat-new') { e.preventDefault(); newChat(); }
+    else if (act === 'chat-open-user') { openUser(a.dataset.uid); }
     else if (act === 'msg-edit') { Sheet.close && Sheet.close(); editMsg(mid); }
+    else if (act === 'msg-editsave') { editSave(mid); }
     else if (act === 'msg-delall') { Sheet.close && Sheet.close(); delAll(mid); }
     else if (act === 'msg-delme') { Sheet.close && Sheet.close(); delMe(mid); }
   });
 
-  return { view, mount };
+  // register this user's profile as soon as the app is signed in, so everyone
+  // who uses Mehar Finance shows up in chat automatically (no manual adding)
+  let _rn = 0; const _rw = setInterval(() => {
+    _rn++; const u = (window.MFCloud && MFCloud.user && MFCloud.user());
+    if (u) { clearInterval(_rw); ensureMe().catch(() => {}); }
+    if (_rn > 180) clearInterval(_rw);
+  }, 1000);
+
+  return { view, mount, register: ensureMe };
 })();
 function vChat(id) { return ChatMod.view(id); }

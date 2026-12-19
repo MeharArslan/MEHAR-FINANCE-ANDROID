@@ -508,3 +508,6 @@ input:disabled{opacity:.55}
 .chat-send{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;cursor:pointer}
 .menu-item{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;border-bottom:1px solid var(--line,rgba(128,128,128,.15));color:var(--text);padding:14px 4px;font-size:15px;cursor:pointer;text-align:left}
 .menu-item:last-child{border-bottom:0}
+.chat-edit{width:100%;border:1px solid var(--line,rgba(128,128,128,.3));background:var(--surface);color:var(--text);border-radius:12px;padding:10px 12px;font:inherit;resize:vertical}
+.chat-users{max-height:60vh;overflow-y:auto}
+.chat-users .menu-item{gap:12px}

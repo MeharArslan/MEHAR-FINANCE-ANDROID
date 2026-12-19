@@ -33,7 +33,7 @@ function updateChrome(view){
  const sc=$('#sb-count');if(sc){sc.textContent=c;sc.classList.toggle('hide',!c);}
  document.body.classList.toggle('sb-collapsed',!!S.settings.sidebarCollapsed);
  const nm=S.settings.userName||Session.email||'';$('#sb-user').innerHTML=`${Photo.data?`<span class="av sm pic"><img src="${esc(Photo.data)}" alt=""></span>`:`<span class="av sm">${esc(U.initials(nm))}</span>`}<span class="sb-label"><b>${esc(S.settings.userName||'My account')}</b><small>${esc(Session.email)}</small></span>`;
- $('#fab').classList.toggle('hide',['settings','profile','security','backup','sync','categories','reports','reminders','more','log','balance','statement','collect','loan','person','income','expenses'].includes(view)||Sync.firstLoad);
+ $('#fab').classList.toggle('hide',['settings','profile','security','backup','sync','categories','reports','reminders','more','log','balance','statement','collect','loan','person','income','expenses','chat'].includes(view)||Sync.firstLoad);
  paintSync();
 }
 function applyTheme(){const t=S.settings.theme;const dark=t==='dark'||(t==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('mf.theme',t);}catch(e){}const m=$('meta[name="theme-color"]');if(m)m.content=dark?'#0B1022':'#F2F4FA';try{if(window.AndroidBridge&&AndroidBridge.setDark)AndroidBridge.setDark(dark);}catch(e){}}
