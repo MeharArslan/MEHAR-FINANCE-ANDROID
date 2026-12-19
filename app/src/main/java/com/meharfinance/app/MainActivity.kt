@@ -126,6 +126,13 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
         webView.webViewClient = AppClient()
         webView.webChromeClient = AppChrome()
+        // after every app update, drop the old cached web UI so the new one always shows
+        try {
+            val vc = packageManager.getPackageInfo(packageName, 0).let {
+                if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode
+            }
+            if (prefs().getInt("webVer", 0) != vc) { webView.clearCache(true); prefs().edit().putInt("webVer", vc).apply() }
+        } catch (_: Exception) {}
         readGoogleIntent(intent)
         if (savedInstanceState == null) readRoute(intent)
 
