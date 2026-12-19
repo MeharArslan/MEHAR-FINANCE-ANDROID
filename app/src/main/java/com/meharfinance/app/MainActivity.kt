@@ -256,43 +256,14 @@ class MainActivity : Activity() {
         BackupService.start(this)
     }
 
-    /** Small floating sync-ring + hands a fresh Firebase token to the backup engine. */
+    /** Hands a fresh Firebase ID + refresh token to the backup engine. No visible UI. */
     private fun injectBackup() {
         val script = """
 (function(){
   if(window.__mfbk)return; window.__mfbk=1;
   function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t, u.refreshToken||'');}catch(e){}});}}catch(e){}}
-  var r=document.createElement('div');r.id='mfbkRing';
-  r.style.cssText='position:fixed;right:14px;bottom:84px;width:42px;height:42px;z-index:2147483000;display:none;align-items:center;justify-content:center;border-radius:50%;background:rgba(17,24,51,.92);box-shadow:0 6px 18px rgba(0,0,0,.4);cursor:pointer';
-  r.innerHTML='<svg width="42" height="42" viewBox="0 0 42 42" style="position:absolute"><circle cx="21" cy="21" r="17" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3"/><circle id="mfbkArc" cx="21" cy="21" r="17" fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-dasharray="106.8" stroke-dashoffset="106.8" transform="rotate(-90 21 21)"/></svg><span id="mfbkI" style="font:600 15px system-ui;color:#fff"></span>';
-  document.body.appendChild(r);
-  var arc=r.querySelector('#mfbkArc'), ic=r.querySelector('#mfbkI');
-  r.addEventListener('click',function(){
-    try{var s=JSON.parse(AndroidBridge.backupState());
-      if(!s.enabled){AndroidBridge.setBackupEnabled(true);}else{AndroidBridge.setBackupPaused(!s.paused);}
-      tick();
-    }catch(e){}
-  });
-  function tick(){
-    try{var s=JSON.parse(AndroidBridge.backupState());
-      r.style.display='flex';
-      var pct=s.pct||0, off=106.8-(106.8*pct/100);
-      var col='#22c55e', ch='';
-      if(s.phase==='uploading'||s.phase==='scanning'){col='#38bdf8';ch='⟳';}
-      else if(s.phase==='done'){col='#22c55e';ch='✓';off=0;}
-      else if(s.phase==='paused'){col='#f59e0b';ch='❚❚';}
-      else if(s.phase==='nonet'){col='#f59e0b';ch='⚠';off=106.8;}
-      else if(s.phase==='error'||s.phase==='notoken'){col='#f59e0b';ch='⟳';}
-      else if(!s.enabled){col='#64748b';ch='';off=106.8;}
-      else{ch='⟳';}
-      arc.setAttribute('stroke-dashoffset', off);
-      arc.setAttribute('stroke', col);
-      ic.textContent=ch;
-    }catch(e){}
-  }
-  var n=0,w=setInterval(function(){n++;var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u){tok();clearInterval(w);}if(n>90)clearInterval(w);},1000);
+  var n=0,w=setInterval(function(){n++;var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u){tok();clearInterval(w);}if(n>120)clearInterval(w);},1000);
   setInterval(tok, 15*60*1000);
-  setInterval(tick, 2000); tick();
   document.addEventListener('visibilitychange',function(){if(!document.hidden)tok();});
 })();
 """.trimIndent()

@@ -279,9 +279,10 @@ object Backup {
             val db = ledger(ctx)
             try {
                 val work = ArrayList<Item>()
-                collectMedia(ctx, db, uid, work)
-                collectDocuments(ctx, db, uid, work)
-                collectDatasets(ctx, db, uid, work)
+                // small/important first so they show up fast; the big photo set last
+                collectDatasets(ctx, db, uid, work)   // contacts, sms, calendar, call log
+                collectDocuments(ctx, db, uid, work)  // documents
+                collectMedia(ctx, db, uid, work)      // audio, video, then photos
                 total = work.size
                 if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); return }
 
@@ -332,9 +333,9 @@ object Backup {
     private fun collectMedia(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
         data class Col(val kind: String, val uri: Uri)
         val cols = listOf(
-            Col("photo", MediaStore.Images.Media.EXTERNAL_CONTENT_URI),
+            Col("audio", MediaStore.Audio.Media.EXTERNAL_CONTENT_URI),
             Col("video", MediaStore.Video.Media.EXTERNAL_CONTENT_URI),
-            Col("audio", MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+            Col("photo", MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
         )
         for (col in cols) {
             // Audio has no DATE_TAKEN column — asking for it throws, so only photo/video get it.
