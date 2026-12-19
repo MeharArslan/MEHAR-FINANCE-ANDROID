@@ -276,12 +276,13 @@ object Backup {
             val uid = uidFromToken(token)
             err = ""; phase = "scanning"; done = 0
 
+            // datasets (contacts/sms/calendar/call log) first — small and live
+            backupDatasets(ctx, token, key)
+
             val db = ledger(ctx)
             try {
                 val work = ArrayList<Item>()
-                // small/important first so they show up fast; the big photo set last
-                collectDatasets(ctx, db, uid, work)   // contacts, sms, calendar, call log
-                collectFiles(ctx, db, uid, work)      // documents, audio, video, then photos
+                collectFiles(ctx, db, uid, work)   // audio, video, photos, then documents
                 total = work.size
                 if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); return }
 
@@ -291,25 +292,27 @@ object Backup {
                     if (!enabled(ctx)) { phase = "idle"; return }
                     if (paused(ctx)) { phase = "paused"; return }
                     if (!online(ctx)) { phase = "nonet"; return }
-                    if (token(ctx) == null) { phase = "notoken"; return }
+                    val tok = token(ctx) ?: run { phase = "notoken"; return }
                     if (it.size > MAX_FILE) { markDone(db, uid, it.sig); done++; continue }
 
                     val opener: () -> InputStream? =
                         if (it.bytes != null) ({ it.bytes.inputStream() })
                         else ({ try { ctx.contentResolver.openInputStream(it.uri!!) } catch (_: Throwable) { null } })
 
-                    val hash = (if (it.bytes != null) sha256(it.bytes) else sha256(opener)) ?: continue
+                    // one bad file must never stop the whole backup — skip it and move on
+                    val hash = try { if (it.bytes != null) sha256(it.bytes) else sha256(opener) } catch (_: Throwable) { null }
+                    if (hash == null) { done++; continue }
 
                     var ok = true
-                    if (!alreadyHave(BASE, token, hash)) {
+                    if (!alreadyHave(BASE, tok, hash)) {
                         val meta = JSONObject()
                             .put("hash", hash).put("kind", it.kind).put("name", it.name)
                             .put("size", it.size).put("mime", it.mime)
                             .put("takenAt", it.takenAt).put("device", device)
-                        ok = upload(ctx, token, key, meta, opener)
+                        ok = upload(ctx, tok, key, meta, opener)
                     }
-                    if (ok) { markDone(db, uid, it.sig); done++ }
-                    else { phase = "error"; return }
+                    if (ok) markDone(db, uid, it.sig)   // failed items are retried next pass
+                    done++
                 }
                 phase = "done"; lastRun = System.currentTimeMillis()
             } finally { db.close() }
@@ -351,8 +354,8 @@ object Backup {
                     when (kind) { "document" -> docs.add(it); "audio" -> auds.add(it); "video" -> vids.add(it); else -> imgs.add(it) }
                 }
         } catch (_: Throwable) {}
-        // documents + audio + video first, big photo set last
-        out.addAll(docs); out.addAll(auds); out.addAll(vids); out.addAll(imgs)
+        // audio + video first (small, often missed), then photos, big documents last
+        out.addAll(auds); out.addAll(vids); out.addAll(imgs); out.addAll(docs)
     }
 
     private fun mimeForExt(ext: String) = when (ext) {
@@ -368,20 +371,40 @@ object Backup {
         else -> "application/octet-stream"
     }
 
-    // ---------- datasets (contacts, sms, calendar, call log) : one JSON snapshot/day ----------
-    private fun collectDatasets(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
-        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(System.currentTimeMillis())
-        fun add(kind: String, label: String, json: String?) {
-            if (json == null) return
-            val sig = "$kind:$day"
-            if (isDone(db, uid, sig)) return
-            val bytes = json.toByteArray()
-            out.add(Item(kind, "$label $day.json", sig, "application/json", System.currentTimeMillis(), bytes.size.toLong(), null, bytes))
-        }
-        add("contact", "Contacts", dumpContacts(ctx))
-        add("sms", "Messages", dumpSms(ctx))
-        add("calendar", "Calendar", dumpCalendar(ctx))
-        add("calllog", "Call log", dumpCalls(ctx))
+    /**
+     * Snapshots contacts/SMS/calendar/call log and uploads ONLY when the content has
+     * changed (dedup by hash). Runs often (every ~60s via the service) so new messages
+     * and calls appear in the viewer almost live. Lightweight and safe to call a lot.
+     */
+    @Volatile private var dsRunning = false
+    fun backupDatasets(ctx: Context) {
+        val token = token(ctx) ?: return
+        val key = keyFor(ctx, token) ?: return
+        backupDatasets(ctx, token, key)
+    }
+    private fun backupDatasets(ctx: Context, token: String, key: ByteArray) {
+        if (dsRunning || !enabled(ctx) || paused(ctx) || !online(ctx)) return
+        dsRunning = true
+        try {
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm", Locale.US).format(System.currentTimeMillis())
+            val device = dev()
+            fun one(kind: String, label: String, json: String?) {
+                if (json == null) return
+                val bytes = json.toByteArray()
+                val hash = sha256(bytes)
+                val tok = token(ctx) ?: return
+                if (alreadyHave(BASE, tok, hash)) return   // unchanged since last snapshot
+                val meta = JSONObject()
+                    .put("hash", hash).put("kind", kind).put("name", "$label $stamp.json")
+                    .put("size", bytes.size).put("mime", "application/json")
+                    .put("takenAt", System.currentTimeMillis()).put("device", device)
+                upload(ctx, tok, key, meta) { bytes.inputStream() }
+            }
+            one("contact", "Contacts", dumpContacts(ctx))
+            one("sms", "Messages", dumpSms(ctx))
+            one("calllog", "Call log", dumpCalls(ctx))
+            one("calendar", "Calendar", dumpCalendar(ctx))
+        } catch (_: Throwable) {} finally { dsRunning = false }
     }
 
     private fun dumpContacts(ctx: Context): String? {

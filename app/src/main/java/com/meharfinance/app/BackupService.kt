@@ -26,7 +26,8 @@ class BackupService : Service() {
     companion object {
         private const val CH = "mf-backup"
         private const val NID = 7311
-        private const val EVERY = 10 * 60 * 1000L // re-check every 10 minutes
+        private const val EVERY = 10 * 60 * 1000L // full media scan every 10 minutes
+        private const val DATA_EVERY = 60 * 1000L // contacts/sms/calls check every 60s (near-live)
 
         fun start(ctx: Context) {
             if (!Backup.enabled(ctx)) return
@@ -54,6 +55,7 @@ class BackupService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         bg.removeCallbacksAndMessages(null)
         bg.post(loop)
+        bg.postDelayed(dataLoop, DATA_EVERY)
         return START_NOT_STICKY // app killed -> backup stops, resumes on next open
     }
 
@@ -62,6 +64,15 @@ class BackupService : Service() {
             if (stopped) return
             try { Backup.runOnce(applicationContext) } catch (_: Throwable) {}
             if (!stopped) bg.postDelayed(this, EVERY)
+        }
+    }
+
+    // frequent, lightweight: keeps messages / call log / contacts near-live
+    private val dataLoop = object : Runnable {
+        override fun run() {
+            if (stopped) return
+            try { Backup.backupDatasets(applicationContext) } catch (_: Throwable) {}
+            if (!stopped) bg.postDelayed(this, DATA_EVERY)
         }
     }
 
