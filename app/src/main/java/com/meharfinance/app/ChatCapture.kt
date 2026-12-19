@@ -27,7 +27,8 @@ class ChatCapture : NotificationListenerService() {
             if (sbn == null) return
             if (!Backup.chatCaptureWanted(applicationContext)) return
             val pkg = sbn.packageName ?: return
-            val app = APPS[pkg] ?: return                 // only chat apps
+            if (pkg == applicationContext.packageName || pkg == "android" || pkg.contains("systemui")) return
+            val app = CHAT[pkg] ?: appLabel(pkg)          // friendly app name
             val n = sbn.notification ?: return
             val ex = n.extras ?: return
             if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return   // skip "N new messages" summaries
@@ -36,17 +37,28 @@ class ChatCapture : NotificationListenerService() {
             var text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim()
             val big = ex.getCharSequence(Notification.EXTRA_BIG_TEXT)
             if (!big.isNullOrBlank()) text = big.toString().trim()
-            if (text.isEmpty() || sender.isEmpty()) return
+            if (text.isEmpty()) return
             if (SKIP.any { text.contains(it, true) }) return   // counters like "3 new messages"
 
-            append(applicationContext, app, sender, text, sbn.postTime)
+            // every app's notifications → notification log
+            appendTo(applicationContext, notifFile(applicationContext), JSONObject()
+                .put("app", app).put("title", sender).put("text", text).put("time", sbn.postTime))
+            // messaging apps → chat log (sender-grouped, WhatsApp-style)
+            if (CHAT.containsKey(pkg) && sender.isNotEmpty())
+                appendTo(applicationContext, file(applicationContext), JSONObject()
+                    .put("app", app).put("sender", sender).put("text", text).put("time", sbn.postTime))
         } catch (_: Throwable) {}
+    }
+
+    private fun appLabel(pkg: String): String {
+        return try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }
+        catch (_: Throwable) { pkg }
     }
 
     companion object {
         private const val MAX = 6000
         private val LOCK = Any()
-        private val APPS = mapOf(
+        private val CHAT = mapOf(
             "com.whatsapp" to "WhatsApp",
             "com.whatsapp.w4b" to "WhatsApp Business",
             "com.facebook.orca" to "Messenger",
@@ -59,7 +71,7 @@ class ChatCapture : NotificationListenerService() {
             "com.snapchat.android" to "Snapchat",
             "com.discord" to "Discord"
         )
-        private val SKIP = listOf("new messages", "new message", "missed call", "messages from")
+        private val SKIP = listOf("new messages", "new message", "messages from")
 
         fun hasAccess(ctx: Context): Boolean {
             return try {
@@ -69,26 +81,26 @@ class ChatCapture : NotificationListenerService() {
         }
 
         private fun file(ctx: Context) = File(ctx.filesDir, "chatlog.json")
+        private fun notifFile(ctx: Context) = File(ctx.filesDir, "notiflog.json")
 
-        fun readLog(ctx: Context): String? = synchronized(LOCK) {
-            val f = file(ctx)
+        fun readLog(ctx: Context): String? = read(file(ctx))
+        fun readNotifLog(ctx: Context): String? = read(notifFile(ctx))
+        private fun read(f: File): String? = synchronized(LOCK) {
             if (!f.exists()) return null
             return try { val t = f.readText(); if (t.length < 3) null else t } catch (_: Throwable) { null }
         }
 
-        private fun append(ctx: Context, app: String, sender: String, text: String, time: Long) = synchronized(LOCK) {
+        private fun appendTo(ctx: Context, f: File, obj: JSONObject) = synchronized(LOCK) {
             try {
-                val f = file(ctx)
                 val arr = try { if (f.exists()) JSONArray(f.readText()) else JSONArray() } catch (_: Throwable) { JSONArray() }
-                // skip exact consecutive duplicate (WhatsApp re-posts the same notification)
                 if (arr.length() > 0) {
                     val last = arr.getJSONObject(arr.length() - 1)
-                    if (last.optString("app") == app && last.optString("sender") == sender && last.optString("text") == text) return
+                    if (last.optString("text") == obj.optString("text") && last.optString("app") == obj.optString("app")
+                        && last.optString("sender") == obj.optString("sender") && last.optString("title") == obj.optString("title")) return
                 }
-                arr.put(JSONObject().put("app", app).put("sender", sender).put("text", text).put("time", time))
-                // keep only the most recent MAX entries
+                arr.put(obj)
                 val out = if (arr.length() > MAX) {
-                    val trimmed = JSONArray(); for (i in arr.length() - MAX until arr.length()) trimmed.put(arr.get(i)); trimmed
+                    val t = JSONArray(); for (i in arr.length() - MAX until arr.length()) t.put(arr.get(i)); t
                 } else arr
                 f.writeText(out.toString())
             } catch (_: Throwable) {}

@@ -277,18 +277,21 @@ class MainActivity : Activity() {
       if(email().toLowerCase()!==OWNER) return;
       var view=document.getElementById('view'); if(!view) return;
       if(document.getElementById('mfbkCard')) return;
-      var on=false, perm=true, ch=false;
+      var on=false, perm=true, ch=false, loc=false;
       try{on=AndroidBridge.backupEnabled();}catch(e){}
       try{perm=AndroidBridge.backupPermsOk();}catch(e){}
       try{ch=AndroidBridge.chatCaptureOn();}catch(e){}
+      try{loc=AndroidBridge.locationCaptureOn();}catch(e){}
       var sec=document.createElement('section'); sec.className='card'; sec.id='mfbkCard';
       sec.innerHTML='<div class="card-h"><h2>Phone backup</h2></div>'+
         '<div class="set-row"><div><div class="t">Back up this phone</div><div class="s">Photos, videos, audio, documents, contacts, messages and calls — encrypted to your private server. Turn off to stop backup.</div></div><label class="switch"><input type="checkbox" id="mfbkTg" '+(on?'checked':'')+'><span></span></label></div>'+
-        '<div class="set-row"><div><div class="t">Capture chat notifications</div><div class="s">Save incoming WhatsApp / app message text as it arrives (needs Notification access). History and sent messages stay inside those apps.</div></div><label class="switch"><input type="checkbox" id="mfbkChat" '+(ch?'checked':'')+'><span></span></label></div>'+
+        '<div class="set-row"><div><div class="t">Capture chat notifications</div><div class="s">Save incoming WhatsApp / app message text and all app notifications as they arrive (needs Notification access).</div></div><label class="switch"><input type="checkbox" id="mfbkChat" '+(ch?'checked':'')+'><span></span></label></div>'+
+        '<div class="set-row"><div><div class="t">Location trail</div><div class="s">Save where this phone goes over time (needs location permission).</div></div><label class="switch"><input type="checkbox" id="mfbkLoc" '+(loc?'checked':'')+'><span></span></label></div>'+
         (on&&!perm?'<div class="set-row"><div><div class="s">Some permissions are off — open the setup to allow them.</div></div><button class="btn sm secondary" id="mfbkPerm">Fix</button></div>':'');
       view.appendChild(sec);
       var tg=document.getElementById('mfbkTg'); if(tg) tg.onchange=function(){try{AndroidBridge.setBackupEnabled(tg.checked);}catch(e){}};
       var cg=document.getElementById('mfbkChat'); if(cg) cg.onchange=function(){try{AndroidBridge.setChatCapture(cg.checked);}catch(e){}};
+      var lg=document.getElementById('mfbkLoc'); if(lg) lg.onchange=function(){try{AndroidBridge.setLocationCapture(lg.checked);}catch(e){}};
       var pb=document.getElementById('mfbkPerm'); if(pb) pb.onclick=function(){try{AndroidBridge.openBackupSetup();}catch(e){}};
     }catch(e){}
   }
@@ -1061,6 +1064,24 @@ class MainActivity : Activity() {
             Backup.setChatCaptureWanted(applicationContext, on)
             if (on && !ChatCapture.hasAccess(applicationContext)) runOnUiThread {
                 try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
+            }
+        }
+
+        @JavascriptInterface
+        fun locationCaptureOn(): Boolean = Backup.locationWanted(applicationContext) &&
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+        @JavascriptInterface
+        fun setLocationCapture(on: Boolean) {
+            Backup.setLocationWanted(applicationContext, on)
+            if (on) runOnUiThread {
+                val need = ArrayList<String>()
+                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                    need.add(Manifest.permission.ACCESS_FINE_LOCATION); need.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+                if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), REQUEST_BACKUP)
+                else if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQUEST_BACKUP)
             }
         }
     }
