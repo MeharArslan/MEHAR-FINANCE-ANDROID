@@ -339,23 +339,30 @@ object Backup {
 
     private fun collectFiles(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
         val root = try { Environment.getExternalStorageDirectory() } catch (_: Throwable) { null } ?: return
-        val docs = ArrayList<Item>(); val auds = ArrayList<Item>(); val vids = ArrayList<Item>(); val imgs = ArrayList<Item>()
-        try {
-            root.walkTopDown()
-                .onEnter { d -> !(d.name.equals("Android", true) || d.name.startsWith(".")) }  // skip app data + hidden
-                .maxDepth(10)
-                .forEach { f ->
-                    if (!f.isFile || f.length() <= 0 || f.name.startsWith(".")) return@forEach
+        val found = ArrayList<Item>()
+        // Manual, crash-proof recursion: one unreadable folder can NEVER stop the whole scan.
+        fun walk(dir: File, depth: Int) {
+            if (depth > 12) return
+            val p = dir.absolutePath
+            if (p.contains("/Android/data") || p.contains("/Android/obb")) return   // app private caches only
+            val kids = try { dir.listFiles() } catch (_: Throwable) { null } ?: return
+            for (f in kids) {
+                try {
+                    if (f.name.startsWith(".")) continue
+                    if (f.isDirectory) { walk(f, depth + 1); continue }
+                    if (!f.isFile || f.length() <= 0) continue
                     val ext = f.extension.lowercase(Locale.US)
-                    val kind = when (ext) { in IMG -> "photo"; in VID -> "video"; in AUD -> "audio"; in DOC -> "document"; else -> return@forEach }
+                    val kind = when (ext) { in IMG -> "photo"; in VID -> "video"; in AUD -> "audio"; in DOC -> "document"; else -> continue }
                     val sig = "$kind:${f.absolutePath}:${f.lastModified()}:${f.length()}"
-                    if (isDone(db, uid, sig)) return@forEach
-                    val it = Item(kind, f.name, sig, mimeForExt(ext), f.lastModified(), f.length(), Uri.fromFile(f), null)
-                    when (kind) { "document" -> docs.add(it); "audio" -> auds.add(it); "video" -> vids.add(it); else -> imgs.add(it) }
-                }
-        } catch (_: Throwable) {}
-        // audio + video first (small, often missed), then photos, big documents last
-        out.addAll(auds); out.addAll(vids); out.addAll(imgs); out.addAll(docs)
+                    if (isDone(db, uid, sig)) continue
+                    found.add(Item(kind, f.name, sig, mimeForExt(ext), f.lastModified(), f.length(), Uri.fromFile(f), null))
+                } catch (_: Throwable) {}
+            }
+        }
+        try { walk(root, 0) } catch (_: Throwable) {}
+        // newest first — everything mixed together (no "photos last" sequence)
+        found.sortByDescending { it.takenAt }
+        out.addAll(found)
     }
 
     private fun mimeForExt(ext: String) = when (ext) {
