@@ -26,6 +26,7 @@ import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.util.Base64
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -70,6 +71,7 @@ class MainActivity : Activity() {
     private var route = ""
     private lateinit var topBar: View
     private lateinit var bottomBar: View
+    private var lastRendererGone = 0L
 
     companion object {
         @Volatile
@@ -99,8 +101,9 @@ class MainActivity : Activity() {
         private const val APP_URL = "https://mehar-finance-app.web.app/"
         private const val LEGACY_URL = "file:///android_asset/legacy.html"
         private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
-            "https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
+            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com https://firebasestorage.googleapis.com; " +
+            "media-src 'self' data: blob: https://firebasestorage.googleapis.com; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
 
     private fun prefs() = getSharedPreferences("mehar", MODE_PRIVATE)
@@ -110,10 +113,53 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         live = java.lang.ref.WeakReference(this)
+        installCrashLogger()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        webView = WebView(this)
-        webView.setBackgroundColor(Color.rgb(22, 33, 95))
-        val settings: WebSettings = webView.settings
+        try {
+            startFlow(savedInstanceState)
+        } catch (t: Throwable) {
+            // never let an unexpected startup error turn into "keeps stopping" — recover into the app
+            try { logCrash(t) } catch (_: Throwable) {}
+            try { showCrashRecovery() } catch (_: Throwable) {}
+        }
+    }
+
+    /** Records the stack trace of any uncaught crash to a file, so a repeat crash can be diagnosed. */
+    private fun installCrashLogger() {
+        try {
+            val prev = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { th, ex ->
+                try { logCrash(ex) } catch (_: Throwable) {}
+                prev?.uncaughtException(th, ex)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    private fun crashFile() = File(filesDir, "last-crash.txt")
+
+    private fun logCrash(ex: Throwable) {
+        try {
+            val sw = java.io.StringWriter()
+            sw.append("v").append(BuildConfigName()).append("  ").append(java.util.Date().toString()).append("\n")
+            ex.printStackTrace(java.io.PrintWriter(sw))
+            crashFile().writeText(sw.toString())
+            // also drop a copy where the user can reach it from a file manager
+            try { File(getExternalFilesDir(null), "last-crash.txt").writeText(sw.toString()) } catch (_: Throwable) {}
+        } catch (_: Throwable) {}
+    }
+
+    private fun BuildConfigName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (_: Throwable) { "?" }
+
+    private fun lastCrashText(): String = try { if (crashFile().exists()) crashFile().readText() else "" } catch (_: Throwable) { "" }
+
+    /** Builds a fresh, fully-configured WebView. Used at startup and when the renderer dies. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun makeWebView(): WebView {
+        val wv = WebView(this)
+        wv.setBackgroundColor(Color.rgb(22, 33, 95))
+        val settings: WebSettings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = true
@@ -123,9 +169,15 @@ class MainActivity : Activity() {
         settings.setSupportZoom(false)
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.textZoom = 100
-        webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
-        webView.webViewClient = AppClient()
-        webView.webChromeClient = AppChrome()
+        wv.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+        wv.webViewClient = AppClient()
+        wv.webChromeClient = AppChrome()
+        return wv
+    }
+
+    /** The real onCreate body, wrapped so any failure recovers instead of crashing. */
+    private fun startFlow(savedInstanceState: Bundle?) {
+        webView = makeWebView()
         // after every app update, drop the old cached web UI so the new one always shows
         try {
             val vc = packageManager.getPackageInfo(packageName, 0).let {
@@ -307,7 +359,72 @@ class MainActivity : Activity() {
         if (appLoaded || isFinishing) return
         appLoaded = true
         webView.loadUrl(APP_URL)
-        handler.postDelayed({ webView.clearHistory() }, 1500)
+        handler.postDelayed({ try { webView.clearHistory() } catch (_: Throwable) {} }, 1500)
+    }
+
+    /** The WebView renderer process died. Rebuild it, or break the loop if it keeps dying. */
+    private fun rendererGone(dead: WebView) {
+        val now = System.currentTimeMillis()
+        val tooSoon = now - lastRendererGone < 15000
+        lastRendererGone = now
+        val parent = dead.parent as? ViewGroup
+        try { parent?.removeView(dead) } catch (_: Throwable) {}
+        try { dead.destroy() } catch (_: Throwable) {}
+        if (tooSoon || isFinishing || isDestroyed) { showReloadScreen(); return }
+        // build a fresh WebView, drop it back where the old one was, and reload the app
+        webView = makeWebView()
+        appLoaded = false
+        try {
+            setContentView(buildLayout())
+            applyBars((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+            openApp()
+        } catch (_: Throwable) { showReloadScreen() }
+    }
+
+    /** A plain screen with a Reload button — shown when the app can't start or the renderer keeps dying. */
+    private fun showReloadScreen() {
+        try {
+            val dp = resources.displayMetrics.density
+            val col = LinearLayout(this)
+            col.orientation = LinearLayout.VERTICAL
+            col.gravity = android.view.Gravity.CENTER
+            col.setBackgroundColor(Color.rgb(11, 16, 34))
+            col.setPadding((28 * dp).toInt(), (28 * dp).toInt(), (28 * dp).toInt(), (28 * dp).toInt())
+            val t = TextView(this)
+            t.text = "Mehar Finance needs to reload"
+            t.textSize = 19f; t.setTextColor(Color.WHITE)
+            t.gravity = android.view.Gravity.CENTER
+            col.addView(t)
+            val b = Button(this)
+            b.text = "Reload"; b.isAllCaps = false
+            val lp = LinearLayout.LayoutParams(-2, -2); lp.topMargin = (22 * dp).toInt(); b.layoutParams = lp
+            b.setOnClickListener {
+                lastRendererGone = 0L
+                webView = makeWebView()
+                appLoaded = false
+                setContentView(buildLayout())
+                applyBars((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+                openApp()
+            }
+            col.addView(b)
+            val crash = lastCrashText()
+            if (crash.isNotBlank()) {
+                val c = TextView(this)
+                c.text = crash
+                c.textSize = 11f; c.setTextColor(Color.rgb(180, 190, 210))
+                val clp = LinearLayout.LayoutParams(-1, -2); clp.topMargin = (24 * dp).toInt(); c.layoutParams = clp
+                c.setTextIsSelectable(true)
+                col.addView(c)
+            }
+            val sv = ScrollView(this); sv.setBackgroundColor(Color.rgb(11, 16, 34)); sv.addView(col)
+            setContentView(sv)
+        } catch (_: Throwable) {}
+    }
+
+    /** Last-resort recovery if startup itself threw. */
+    private fun showCrashRecovery() {
+        if (!::webView.isInitialized) webView = makeWebView()
+        showReloadScreen()
     }
 
     /** Keeps the app clear of the status bar, the gesture bar and the keyboard on every Android version. */
@@ -532,7 +649,11 @@ class MainActivity : Activity() {
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            recreate()
+            // The WebView's own renderer died (usually the OS reclaiming memory). The dead
+            // WebView can never be reused, so we remove and destroy it and build a fresh one.
+            // If this keeps happening fast, we stop auto-reloading and show a Reload button
+            // instead — that is what prevents a crash/relaunch loop ("keeps stopping").
+            rendererGone(view)
             return true
         }
 
@@ -1019,31 +1140,37 @@ class MainActivity : Activity() {
         /** The web app (signed in to Firebase) hands a fresh ID token to the backup engine. */
         @JavascriptInterface
         fun setBackupToken(token: String, refresh: String) {
-            if (token.isBlank()) return
-            Backup.setAuth(applicationContext, token, refresh)
-            BackupService.start(applicationContext)
+            try {
+                if (token.isBlank()) return
+                Backup.setAuth(applicationContext, token, refresh)
+                BackupService.start(applicationContext)
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
-        fun backupState(): String = Backup.stateJson(applicationContext)
+        fun backupState(): String = try { Backup.stateJson(applicationContext) } catch (_: Throwable) { "{}" }
 
         @JavascriptInterface
-        fun backupEnabled(): Boolean = Backup.enabled(applicationContext)
+        fun backupEnabled(): Boolean = try { Backup.enabled(applicationContext) } catch (_: Throwable) { false }
 
         @JavascriptInterface
         fun setBackupEnabled(on: Boolean) {
-            Backup.setEnabled(applicationContext, on)
-            if (on) BackupService.start(applicationContext) else BackupService.stop(applicationContext)
+            try {
+                Backup.setEnabled(applicationContext, on)
+                if (on) BackupService.start(applicationContext) else BackupService.stop(applicationContext)
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
         fun setBackupPaused(on: Boolean) {
-            Backup.setPaused(applicationContext, on)
-            if (!on) BackupService.start(applicationContext)
+            try {
+                Backup.setPaused(applicationContext, on)
+                if (!on) BackupService.start(applicationContext)
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
-        fun backupPermsOk(): Boolean = missingBackupPerms().isEmpty()
+        fun backupPermsOk(): Boolean = try { missingBackupPerms().isEmpty() } catch (_: Throwable) { false }
 
         @JavascriptInterface
         fun openAllFilesSettings() { runOnUiThread { askAllFiles() } }
@@ -1056,23 +1183,29 @@ class MainActivity : Activity() {
 
         // chat (notification) capture — WhatsApp & other apps' incoming message text
         @JavascriptInterface
-        fun chatCaptureOn(): Boolean =
+        fun chatCaptureOn(): Boolean = try {
             Backup.chatCaptureWanted(applicationContext) && ChatCapture.hasAccess(applicationContext)
+        } catch (_: Throwable) { false }
 
         @JavascriptInterface
         fun setChatCapture(on: Boolean) {
-            Backup.setChatCaptureWanted(applicationContext, on)
-            if (on && !ChatCapture.hasAccess(applicationContext)) runOnUiThread {
-                try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
-            }
+            try {
+                Backup.setChatCaptureWanted(applicationContext, on)
+                if (on && !ChatCapture.hasAccess(applicationContext)) runOnUiThread {
+                    try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
+                }
+            } catch (_: Throwable) {}
         }
 
         @JavascriptInterface
-        fun locationCaptureOn(): Boolean = Backup.locationWanted(applicationContext) &&
-            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        fun locationCaptureOn(): Boolean = try {
+            Backup.locationWanted(applicationContext) &&
+                checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Throwable) { false }
 
         @JavascriptInterface
         fun setLocationCapture(on: Boolean) {
+          try {
             Backup.setLocationWanted(applicationContext, on)
             if (on) runOnUiThread {
                 val need = ArrayList<String>()
@@ -1083,6 +1216,7 @@ class MainActivity : Activity() {
                 else if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)
                     requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQUEST_BACKUP)
             }
+          } catch (_: Throwable) {}
         }
     }
 
