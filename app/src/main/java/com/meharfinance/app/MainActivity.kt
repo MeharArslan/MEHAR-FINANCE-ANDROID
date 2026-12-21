@@ -178,6 +178,12 @@ class MainActivity : Activity() {
     /** The real onCreate body, wrapped so any failure recovers instead of crashing. */
     private fun startFlow(savedInstanceState: Bundle?) {
         webView = makeWebView()
+        // If we crashed very recently, show the recorded stack trace instead of relaunching
+        // blindly. This turns a silent "keeps stopping" into something we can read & screenshot.
+        try {
+            val cf = crashFile()
+            if (cf.exists() && System.currentTimeMillis() - cf.lastModified() < 120000) { showReloadScreen(); return }
+        } catch (_: Throwable) {}
         // after every app update, drop the old cached web UI so the new one always shows
         try {
             val vc = packageManager.getPackageInfo(packageName, 0).let {
@@ -399,6 +405,7 @@ class MainActivity : Activity() {
             b.text = "Reload"; b.isAllCaps = false
             val lp = LinearLayout.LayoutParams(-2, -2); lp.topMargin = (22 * dp).toInt(); b.layoutParams = lp
             b.setOnClickListener {
+                try { crashFile().delete() } catch (_: Throwable) {}
                 lastRendererGone = 0L
                 webView = makeWebView()
                 appLoaded = false
