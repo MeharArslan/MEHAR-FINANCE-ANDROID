@@ -41,6 +41,7 @@
 
     <application
         android:allowBackup="false"
+        android:largeHeap="true"
         android:usesCleartextTraffic="false"
         android:label="Mehar Finance"
         android:icon="@mipmap/ic_launcher"

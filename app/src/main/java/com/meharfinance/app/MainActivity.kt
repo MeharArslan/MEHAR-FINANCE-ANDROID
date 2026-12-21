@@ -219,6 +219,24 @@ class MainActivity : Activity() {
         if (appLoaded) BackupService.start(this)
     }
 
+    // When the system is low on memory, let the WebView shed what it can instead of being
+    // killed with an OutOfMemoryError (which otherwise crashes the renderer).
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        try {
+            if (::webView.isInitialized && level >= TRIM_MEMORY_RUNNING_LOW) {
+                webView.clearCache(false)
+                webView.freeMemory()
+            }
+        } catch (_: Throwable) {}
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        try { if (::webView.isInitialized) { webView.clearCache(false); webView.freeMemory() } } catch (_: Throwable) {}
+    }
+
     // ---------------- phone-backup permission gate ----------------
     private var inGate = false
 

@@ -56,7 +56,7 @@ class ChatCapture : NotificationListenerService() {
     }
 
     companion object {
-        private const val MAX = 6000
+        private const val MAX = 1500
         private val LOCK = Any()
         private val CHAT = mapOf(
             "com.whatsapp" to "WhatsApp",

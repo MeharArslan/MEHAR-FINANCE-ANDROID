@@ -170,7 +170,7 @@ const ChatMod = (() => {
     const body = document.getElementById('chatBody'); if (!body) { stopPoll(); return; }
     refreshing = true;
     try {
-      let msgs = await query('/chats/' + curChat, 'messages', null, 400);
+      let msgs = await query('/chats/' + curChat, 'messages', null, 150);
       msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid)).sort((a, b) => (a.at || 0) - (b.at || 0));
       _cache = msgs;
       const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '')).join(',');
@@ -321,7 +321,7 @@ const ChatMod = (() => {
   }
 
   /* ---------- lifecycle ---------- */
-  function ensurePoll() { if (poll) return; poll = setInterval(() => { if (document.hidden) return; if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 3000); }
+  function ensurePoll() { if (poll) return; poll = setInterval(() => { if (document.hidden) return; if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 4000); }
   function stopPoll2() { if (poll) clearInterval(poll); poll = null; }
   function stopPoll() { stopPoll2(); curChat = null; }
 
