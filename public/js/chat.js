@@ -149,14 +149,19 @@ const ChatMod = (() => {
       <div id="chatOffline" class="cv-off" style="display:none">${I('alert')}<span>No internet — reconnecting…</span></div>
       <div class="cv-body" id="chatBody"></div>
       <div id="emojiBar" class="emoji-bar" style="display:none"></div>
-      <div class="cv-in">
+      <div class="cv-in" id="cvIn">
         <div class="cv-pill">
-          <button class="pill-btn" data-act="chat-emoji" aria-label="Emoji">${emojiIcon()}</button>
-          <input id="chatText" class="cv-text" placeholder="Message" autocomplete="off">
-          <button class="pill-btn" data-act="chat-attach" aria-label="Attach">${clipIcon()}</button>
-          <button class="pill-btn" data-act="chat-camera" aria-label="Camera">${camIcon()}</button>
+          <button class="pill-btn" id="emoBtn" data-act="chat-emoji" aria-label="Emoji">${emojiIcon()}</button>
+          <input id="chatText" class="cv-text" placeholder="Message" autocomplete="off" enterkeyhint="send">
+          <button class="pill-btn" id="attBtn" data-act="chat-attach" aria-label="Attach">${clipIcon()}</button>
+          <button class="pill-btn" id="camBtn" data-act="chat-camera" aria-label="Camera">${camIcon()}</button>
         </div>
         <button class="cv-send" id="cvSend" data-act="chat-mic" aria-label="Send">${micIcon()}</button>
+      </div>
+      <div class="rec-bar" id="recBar" style="display:none">
+        <span class="rec-dot"></span><span id="recTime">0:00</span>
+        <span class="rec-slide">◀ slide to cancel</span>
+        <button class="rec-stop" id="recStop">${sendIcon()}</button>
       </div>
       <input type="file" id="chatFile" accept="image/*,video/*" style="display:none">
       <input type="file" id="chatCam" accept="image/*" capture="environment" style="display:none">
@@ -191,13 +196,14 @@ const ChatMod = (() => {
   }
   function wireInputs() {
     const ti = document.getElementById('chatText'); if (!ti) return;
-    ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });   // keyboard Send key
     ti.addEventListener('input', () => { toggleSendMic(); setTyping('typing'); });
     ti.addEventListener('blur', () => setTyping(''));
-    ti.addEventListener('focus', () => hideEmoji());
+    ti.addEventListener('focus', () => { hideEmoji(); setEmojiIcon(false); });   // typing on keyboard closes emoji panel
     const cf = document.getElementById('chatFile'); if (cf) cf.onchange = e => pickFile(e, 'media');
     const cc = document.getElementById('chatCam'); if (cc) cc.onchange = e => pickFile(e, 'media');
     const cd = document.getElementById('chatDoc'); if (cd) cd.onchange = e => pickFile(e, 'file');
+    const rs = document.getElementById('recStop'); if (rs) rs.onclick = () => { if (recState) micUp(); };
     toggleSendMic();
   }
   const sendIcon = () => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
@@ -206,23 +212,54 @@ const ChatMod = (() => {
   const clipIcon = () => `<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
   const camIcon = () => `<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
   function toggleSendMic() {
-    const inp = document.getElementById('chatText'), btn = document.getElementById('cvSend'); if (!inp || !btn) return;
-    if (inp.value.trim()) { btn.dataset.act = 'chat-send'; btn.innerHTML = sendIcon(); btn.classList.remove('rec'); }
-    else { btn.dataset.act = 'chat-mic'; btn.innerHTML = micIcon(); }
+    const inp = document.getElementById('chatText'), btn = document.getElementById('cvSend'), cam = document.getElementById('camBtn');
+    if (!inp || !btn) return;
+    if (inp.value.trim()) { btn.dataset.act = 'chat-send'; btn.innerHTML = sendIcon(); btn.classList.remove('rec'); if (cam) cam.style.display = 'none'; }  // typing: camera hides, mic→send
+    else { btn.dataset.act = 'chat-mic'; btn.innerHTML = micIcon(); if (cam) cam.style.display = ''; }
   }
 
-  /* ---------- emoji ---------- */
-  const EMOJIS = ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😉','🙂','😇','🥰','😋','😜','🤗','🤩','😴','😢','😭','😡','🥺','😱','👍','👎','👏','🙏','💪','🔥','✨','🎉','❤️','💔','💯','✅','❌','⭐','😮','😏','🤝','👌','🙌','💐','🌹','☕','🍕','🎂','📍','🎤'];
-  function toggleEmoji() {
+  /* ---------- emoji (categorized + recents + multi-select, WhatsApp style) ---------- */
+  const keyboardIcon = () => `<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h0M10 9h0M14 9h0M18 9h0M6 13h0M18 13h0M9 13h6"/></svg>`;
+  const EMOJI_CATS = [
+    ['😀', ['😀','😃','😄','😁','😆','😅','😂','🤣','🥲','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😗','😙','😚','😋','😛','😝','😜','🤪','🤨','🧐','🤓','😎','🥸','🤩','🥳','😏','😒','😞','😔','😟','😕','🙁','☹️','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯','😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔','🤭','🤫','🤥','😬','🙄','😮','😯','😲','😴','🤤','😪','😵','🤐','🥴','🤢','🤮','🤧','😷','🤒','🤕','🤑','😈','👿','👻','💀','☠️','👽','🤖','💩']],
+    ['👋', ['👋','🤚','✋','🖐️','👌','🤌','🤏','✌️','🤞','🤟','🤘','🤙','👈','👉','👆','👇','☝️','👍','👎','✊','👊','🤛','🤜','👏','🙌','👐','🤲','🙏','✍️','💪','🦾','🖕','💅','🤳','💋','👄','👅','👂','👃','👀','🧠','🫀','🦷','🦴']],
+    ['❤️', ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖','💘','💝','💟','♥️','💯','💢','💥','💫','💦','💨','🕳️','💬','💭','🔥','⭐','🌟','✨','⚡','☀️','🌈']],
+    ['🐻', ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🐤','🦆','🦅','🦉','🐺','🐗','🐴','🦄','🐝','🐛','🦋','🐌','🐞','🐢','🐍','🐙','🦑','🦀','🐠','🐟','🐬','🐳','🐋','🦈','🐊','🐅','🐆','🦓','🦍','🐘','🐫','🦒','🐄','🐑','🐕','🐈','🌸','🌺','🌻','🌹','🌷','🌴','🌵','🍀','🍁','🍂']],
+    ['🍔', ['🍏','🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🫐','🍈','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥕','🌽','🌶️','🥒','🥬','🧄','🧅','🥔','🍠','🥐','🍞','🥖','🧀','🥚','🍳','🥞','🧇','🥓','🍔','🍟','🍕','🌭','🥪','🌮','🌯','🥙','🍗','🍖','🍜','🍲','🍝','🍱','🍛','🍚','🍙','🍣','🍤','🍦','🍰','🎂','🍫','🍬','🍭','🍩','🍪','☕','🍵','🥤','🧃','🍺','🍻','🥂','🍷']],
+    ['⚽', ['⚽','🏀','🏈','⚾','🥎','🎾','🏐','🏉','🎱','🏓','🏸','🥅','🏒','🏑','🏏','⛳','🏹','🎣','🥊','🥋','🎽','⛸️','🥌','🛷','🎿','⛷️','🏂','🏋️','🤼','🤸','⛹️','🤺','🤾','🏌️','🏇','🧘','🏄','🏊','🤽','🚣','🧗','🚴','🚵','🎮','🕹️','🎲','🎯','🎳','🎰','🧩','🎭','🎨','🎬','🎤','🎧','🎼','🎹','🥁','🎸','🎺','🎻']],
+    ['🚗', ['🚗','🚕','🚙','🚌','🚎','🏎️','🚓','🚑','🚒','🚐','🚚','🚛','🚜','🛵','🏍️','🚲','🛴','✈️','🚀','🛸','🚁','⛵','🚤','🛳️','⛴️','🚢','⚓','🚂','🚆','🚇','🚊','🚉','🗺️','🗿','🗽','🗼','🏰','🏯','🏟️','🎡','🎢','🎠','⛲','⛱️','🏖️','🏝️','🏔️','⛰️','🌋','🏕️','🏜️','🏠','🏡','🏢','🏬','🏭','🏥','🏦','🏨','⛪','🕌','🕋']],
+    ['💡', ['⌚','📱','💻','⌨️','🖥️','🖨️','🖱️','💽','💾','💿','📷','📸','📹','🎥','📞','☎️','📟','📠','📺','📻','🧭','⏱️','⏰','🔋','🔌','💡','🔦','🕯️','🧯','🛢️','💸','💵','💴','💶','💷','💰','💳','💎','⚖️','🔧','🔨','🛠️','⚙️','🧲','🔫','💣','🔪','🚬','⚰️','🔮','📿','💈','🔭','🔬','📡','💊','💉','🩸','🧬','🦠','🧪','🌡️','🧹','🧺','🧻','🚽','🚿','🛁','🔑','🗝️','🚪','🛋️','🛏️','🖼️','🛒']],
+    ['🔣', ['✅','❌','❎','✔️','☑️','⭕','🚫','❓','❔','❗','❕','‼️','⁉️','💲','➕','➖','➗','✖️','♻️','⚜️','🔱','📛','🔰','⭐','🌟','✨','⚡','🔥','💥','🎉','🎊','🎈','🎁','🎀','🎗️','🏆','🏅','🥇','🥈','🥉','🏵️','🎯','📍','📌','🔖','🏷️','📎','🔗','✏️','🖊️','🖌️','📝','📅','📆','📊','📈','📉','🔒','🔓','🔔','🔕','📢','📣','👁️‍🗨️','💤','🆗','🆕','🆒','🔝','🔜']]
+  ];
+  let emojiOpen = false;
+  function setEmojiIcon(open) { const b = document.getElementById('emoBtn'); if (b) b.innerHTML = open ? keyboardIcon() : emojiIcon(); emojiOpen = open; }
+  function recents() { try { return JSON.parse(localStorage.getItem('mfEmoRecent') || '[]'); } catch (e) { return []; } }
+  function pushRecent(e) { try { let r = recents().filter(x => x !== e); r.unshift(e); localStorage.setItem('mfEmoRecent', JSON.stringify(r.slice(0, 32))); } catch (_) {} }
+  function buildEmojiPanel() {
     const bar = document.getElementById('emojiBar'); if (!bar) return;
-    if (bar.style.display === 'none') {
-      if (!bar.innerHTML) bar.innerHTML = EMOJIS.map(e => `<button type="button" class="emoji-btn" data-emo="${e}">${e}</button>`).join('');
-      bar.style.display = 'flex';
-      bar.querySelectorAll('.emoji-btn').forEach(b => b.onclick = () => insertEmoji(b.dataset.emo));
-    } else bar.style.display = 'none';
+    const rec = recents();
+    let tabs = `<div class="emo-tabs">${rec.length ? `<button class="emo-tab" data-i="rec">🕑</button>` : ''}${EMOJI_CATS.map((c, i) => `<button class="emo-tab" data-i="${i}">${c[0]}</button>`).join('')}</div>`;
+    let grids = `<div class="emo-scroll" id="emoScroll">`;
+    if (rec.length) grids += `<div class="emo-grid" id="emo-rec">${rec.map(e => `<button class="emoji-btn" data-emo="${e}">${e}</button>`).join('')}</div>`;
+    grids += EMOJI_CATS.map((c, i) => `<div class="emo-grid" id="emo-${i}">${c[1].map(e => `<button class="emoji-btn" data-emo="${e}">${e}</button>`).join('')}</div>`).join('');
+    grids += `</div>`;
+    bar.innerHTML = tabs + grids;
+    bar.querySelectorAll('.emoji-btn').forEach(b => b.onclick = () => insertEmoji(b.dataset.emo));
+    bar.querySelectorAll('.emo-tab').forEach(t => t.onclick = () => { const g = document.getElementById('emo-' + t.dataset.i); if (g) g.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  }
+  function toggleEmoji() {
+    const bar = document.getElementById('emojiBar'), ti = document.getElementById('chatText'); if (!bar) return;
+    if (emojiOpen) { bar.style.display = 'none'; setEmojiIcon(false); if (ti) ti.focus(); }       // back to keyboard
+    else { buildEmojiPanel(); bar.style.display = 'block'; setEmojiIcon(true); if (ti) ti.blur(); } // show panel, hide keyboard
   }
   function hideEmoji() { const bar = document.getElementById('emojiBar'); if (bar) bar.style.display = 'none'; }
-  function insertEmoji(e) { const t = document.getElementById('chatText'); if (!t) return; t.value += e; t.focus(); toggleSendMic(); }
+  function insertEmoji(e) {   // insert at cursor, keep panel open (multi-select), keep keyboard hidden
+    const t = document.getElementById('chatText'); if (!t) return;
+    const s = (t.selectionStart != null) ? t.selectionStart : t.value.length, en = (t.selectionEnd != null) ? t.selectionEnd : t.value.length;
+    t.value = t.value.slice(0, s) + e + t.value.slice(en);
+    const pos = s + e.length; try { t.setSelectionRange(pos, pos); } catch (_) {}
+    pushRecent(e); toggleSendMic();
+  }
 
   /* ---------- refresh (smooth, offline-aware, read receipts) ---------- */
   async function refresh(forceScroll) {
@@ -360,7 +397,9 @@ const ChatMod = (() => {
   }
   async function send() {
     const inp = document.getElementById('chatText'); if (!inp) return;
-    const text = inp.value.trim(); if (!text) return; inp.value = ''; toggleSendMic(); hideEmoji(); setTyping('');
+    const text = inp.value.trim(); if (!text) return;
+    inp.value = ''; toggleSendMic(); setTyping('');
+    inp.focus();                                   // keep the keyboard open after sending (WhatsApp)
     try { await pushMsg({ type: 'text', text }); } catch (e) { toast && toast('Could not send — check internet'); inp.value = text; toggleSendMic(); }
   }
   function attachMenu() {
@@ -373,13 +412,33 @@ const ChatMod = (() => {
     const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
     sendFile(f, kind);
   }
-  async function sendFile(f, kind) {
+  function sendFile(f, kind) {
     if (f.size > 60 * 1024 * 1024) { toast && toast('File too big (max 60 MB)'); return; }
-    
+    if (kind === 'media' && (f.type.startsWith('image') || f.type.startsWith('video'))) previewMedia(f);
+    else doUpload(f, 'file', '');
+  }
+  // WhatsApp-style preview before sending a photo/video, with an optional caption
+  function previewMedia(f) {
+    const isVid = f.type.startsWith('video');
+    const url = URL.createObjectURL(f);
+    let p = document.getElementById('mediaPrev');
+    if (!p) { p = document.createElement('div'); p.id = 'mediaPrev'; p.className = 'media-prev'; document.body.appendChild(p); }
+    p.innerHTML = `
+      <div class="mp-top"><button class="mp-x" id="mpX" aria-label="Close">✕</button></div>
+      <div class="mp-body">${isVid ? `<video src="${url}" controls playsinline class="mp-media"></video>` : `<img src="${url}" class="mp-media">`}</div>
+      <div class="mp-in"><input id="mpCap" class="mp-cap" placeholder="Add a caption…" enterkeyhint="send"><button class="mp-send" id="mpSend" aria-label="Send">${sendIcon()}</button></div>`;
+    p.style.display = 'flex';
+    const close = () => { p.style.display = 'none'; try { URL.revokeObjectURL(url); } catch (_) {} };
+    document.getElementById('mpX').onclick = close;
+    const go2 = async () => { const cap = (document.getElementById('mpCap').value || '').trim(); close(); await doUpload(f, isVid ? 'video' : 'image', cap); };
+    document.getElementById('mpSend').onclick = go2;
+    const cap = document.getElementById('mpCap'); if (cap) cap.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go2(); } });
+  }
+  async function doUpload(f, type, caption) {
+    toast && toast('Uploading…');
     try {
       const url = await vpsUpload(f, f.type, f.name);
-      const type = kind === 'media' ? (f.type.startsWith('video') ? 'video' : 'image') : 'file';
-      await pushMsg({ type, url, mime: f.type, name: f.name, size: f.size, text: '' });
+      await pushMsg({ type, url, mime: f.type, name: f.name, size: f.size, text: caption || '' });
     } catch (e) { toast && toast('Upload failed — check internet'); }
   }
   function shareLocation() {
@@ -398,16 +457,21 @@ const ChatMod = (() => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream); const chunks = [];
       mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-      mr.start(); recState = { mr, stream, chunks, t0: Date.now(), cancel: false };
+      mr.start();
+      const tk = setInterval(() => { const el = document.getElementById('recTime'); if (el && recState) { const s = Math.floor((Date.now() - recState.t0) / 1000); el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }, 250);
+      recState = { mr, stream, chunks, t0: Date.now(), cancel: false, tk };
       btn.classList.add('rec'); setTyping('rec');
-      let overlay = document.getElementById('recOv'); if (!overlay) { overlay = el2('div', 'rec-ov'); overlay.id = 'recOv'; document.body.appendChild(overlay); }
-      overlay.innerHTML = `<span class="rec-dot"></span> Recording… release to send, slide left to cancel`;
+      const bar = document.getElementById('recBar'); if (bar) bar.style.display = 'flex';
+      const rt = document.getElementById('recTime'); if (rt) rt.textContent = '0:00';
+      const pill = document.querySelector('.cv-pill'); if (pill) pill.style.visibility = 'hidden';
     } catch (e) { toast && toast('Mic permission needed'); }
   }
   async function micUp() {
     const st = recState; recState = null; setTyping('');
+    if (st && st.tk) clearInterval(st.tk);
     const btn = document.getElementById('cvSend'); if (btn) btn.classList.remove('rec');
-    const ov = document.getElementById('recOv'); if (ov) ov.remove();
+    const bar = document.getElementById('recBar'); if (bar) bar.style.display = 'none';
+    const pill = document.querySelector('.cv-pill'); if (pill) pill.style.visibility = '';
     if (!st) return;
     const dur = Math.round((Date.now() - st.t0) / 1000);
     const done = new Promise(r => st.mr.onstop = r); try { st.mr.stop(); } catch (e) {} await done;
