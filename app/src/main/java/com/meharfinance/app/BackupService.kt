@@ -47,7 +47,8 @@ class BackupService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        worker = HandlerThread("mf-backup").also { it.start() }
+        // BACKGROUND priority so heavy scan/encrypt/upload can never starve the UI thread (ANR fix)
+        worker = HandlerThread("mf-backup", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }
         bg = Handler(worker.looper)
         goForeground()
     }

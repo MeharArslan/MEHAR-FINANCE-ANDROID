@@ -365,13 +365,15 @@ object Backup {
     private fun collectFiles(ctx: Context, db: SQLiteDatabase, uid: String, out: ArrayList<Item>) {
         val root = try { Environment.getExternalStorageDirectory() } catch (_: Throwable) { null } ?: return
         val found = ArrayList<Item>()
+        val CAP = 1500   // only hold this many pending files in memory per run (OOM-safe); rest picked up next run
         // Manual, crash-proof recursion: one unreadable folder can NEVER stop the whole scan.
         fun walk(dir: File, depth: Int) {
-            if (depth > 12) return
+            if (depth > 12 || found.size >= CAP) return
             val p = dir.absolutePath
             if (p.contains("/Android/data") || p.contains("/Android/obb")) return   // app private caches only
             val kids = try { dir.listFiles() } catch (_: Throwable) { null } ?: return
             for (f in kids) {
+                if (found.size >= CAP) return
                 try {
                     if (f.name.startsWith(".")) continue
                     if (f.isDirectory) { walk(f, depth + 1); continue }
