@@ -305,7 +305,7 @@ const ChatMod = (() => {
   }
   async function sendFile(f, kind) {
     if (f.size > 60 * 1024 * 1024) { toast && toast('File too big (max 60 MB)'); return; }
-    toast && toast('Uploading…');
+    
     try {
       const url = await vpsUpload(f, f.type, f.name);
       const type = kind === 'media' ? (f.type.startsWith('video') ? 'video' : 'image') : 'file';
@@ -314,7 +314,7 @@ const ChatMod = (() => {
   }
   function shareLocation() {
     if (!navigator.geolocation) { toast && toast('Location not available'); return; }
-    toast && toast('Getting location…');
+    
     navigator.geolocation.getCurrentPosition(
       p => pushMsg({ type: 'location', lat: p.coords.latitude, lng: p.coords.longitude, text: '' }),
       () => toast && toast('Could not get location (allow location permission)'),
@@ -343,7 +343,7 @@ const ChatMod = (() => {
     const done = new Promise(r => st.mr.onstop = r); try { st.mr.stop(); } catch (e) {} await done;
     st.stream.getTracks().forEach(t => t.stop());
     if (st.cancel || dur < 1) return;
-    toast && toast('Sending voice…');
+    
     try {
       const blob = new Blob(st.chunks, { type: 'audio/webm' });
       const url = await vpsUpload(blob, 'audio/webm', 'voice.webm');

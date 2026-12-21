@@ -72,6 +72,7 @@ class MainActivity : Activity() {
     private lateinit var topBar: View
     private lateinit var bottomBar: View
     private var lastRendererGone = 0L
+    private var pendingChat: String? = null
 
     companion object {
         @Volatile
@@ -192,6 +193,7 @@ class MainActivity : Activity() {
             if (prefs().getInt("webVer", 0) != vc) { webView.clearCache(true); prefs().edit().putInt("webVer", vc).apply() }
         } catch (_: Exception) {}
         readGoogleIntent(intent)
+        pendingChat = intent?.getStringExtra("openChat")
         if (savedInstanceState == null) readRoute(intent)
 
         // First run: don't open the app until phone-backup permissions are granted.
@@ -521,9 +523,19 @@ class MainActivity : Activity() {
         js("window.MFGoogleReady&&window.MFGoogleReady()")
     }
 
+    private fun openPendingChat() {
+        val cid = pendingChat ?: return; pendingChat = null
+        if (cid.isBlank()) return
+        val safe = cid.replace("'", "")
+        handler.postDelayed({
+            try { if (::webView.isInitialized) webView.evaluateJavascript("location.hash='#/chat/' + encodeURIComponent('$safe')", null) } catch (_: Throwable) {}
+        }, 900)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readGoogleIntent(intent)
+        intent.getStringExtra("openChat")?.let { pendingChat = it; openPendingChat() }
         readRoute(intent)
     }
 
@@ -683,7 +695,7 @@ class MainActivity : Activity() {
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (url != null && url.startsWith(APP_URL)) injectBackup()
+            if (url != null && url.startsWith(APP_URL)) { injectBackup(); openPendingChat() }
         }
     }
 

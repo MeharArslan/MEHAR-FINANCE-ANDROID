@@ -106,6 +106,11 @@ object Backup {
         } catch (_: Throwable) { null }
     }
 
+    /** Public: a valid ID token for other components (e.g. chat notifications). */
+    fun authToken(ctx: Context): String? = token(ctx)
+    /** Public: the signed-in user's uid, decoded from the token. */
+    fun myUid(ctx: Context): String { val t = token(ctx) ?: return ""; return uidFromToken(t) }
+
     fun stateJson(ctx: Context): String {
         val pct = if (total > 0) (done * 100 / total) else (if (phase == "done") 100 else 0)
         return JSONObject()

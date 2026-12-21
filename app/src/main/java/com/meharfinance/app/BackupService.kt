@@ -72,6 +72,7 @@ class BackupService : Service() {
         override fun run() {
             if (stopped) return
             try { Backup.backupDatasets(applicationContext) } catch (_: Throwable) {}
+            try { ChatNotifier.poll(applicationContext) } catch (_: Throwable) {}   // new-message notifications
             if (!stopped) bg.postDelayed(this, DATA_EVERY)
         }
     }
