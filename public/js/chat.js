@@ -149,12 +149,16 @@ const ChatMod = (() => {
       <div class="cv-body" id="chatBody"></div>
       <div id="emojiBar" class="emoji-bar" style="display:none"></div>
       <div class="cv-in">
-        <button class="cv-attach" data-act="chat-emoji" aria-label="Emoji">${emojiIcon()}</button>
-        <button class="cv-attach" data-act="chat-attach" aria-label="Attach">${I('plus')}</button>
-        <input id="chatText" class="cv-text" placeholder="Message" autocomplete="off">
-        <button class="cv-send" id="cvSend" data-act="chat-send" aria-label="Send">${sendIcon()}</button>
+        <div class="cv-pill">
+          <button class="pill-btn" data-act="chat-emoji" aria-label="Emoji">${emojiIcon()}</button>
+          <input id="chatText" class="cv-text" placeholder="Message" autocomplete="off">
+          <button class="pill-btn" data-act="chat-attach" aria-label="Attach">${clipIcon()}</button>
+          <button class="pill-btn" data-act="chat-camera" aria-label="Camera">${camIcon()}</button>
+        </div>
+        <button class="cv-send" id="cvSend" data-act="chat-mic" aria-label="Send">${micIcon()}</button>
       </div>
       <input type="file" id="chatFile" accept="image/*,video/*" style="display:none">
+      <input type="file" id="chatCam" accept="image/*" capture="environment" style="display:none">
       <input type="file" id="chatDoc" style="display:none">`;
   }
   async function openConversation(cid) {
@@ -189,12 +193,15 @@ const ChatMod = (() => {
     ti.addEventListener('input', () => { toggleSendMic(); });
     ti.addEventListener('focus', () => hideEmoji());
     const cf = document.getElementById('chatFile'); if (cf) cf.onchange = e => pickFile(e, 'media');
+    const cc = document.getElementById('chatCam'); if (cc) cc.onchange = e => pickFile(e, 'media');
     const cd = document.getElementById('chatDoc'); if (cd) cd.onchange = e => pickFile(e, 'file');
     toggleSendMic();
   }
   const sendIcon = () => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
   const micIcon = () => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`;
-  const emojiIcon = () => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`;
+  const emojiIcon = () => `<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`;
+  const clipIcon = () => `<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
+  const camIcon = () => `<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
   function toggleSendMic() {
     const inp = document.getElementById('chatText'), btn = document.getElementById('cvSend'); if (!inp || !btn) return;
     if (inp.value.trim()) { btn.dataset.act = 'chat-send'; btn.innerHTML = sendIcon(); btn.classList.remove('rec'); }
@@ -410,6 +417,7 @@ const ChatMod = (() => {
     else if (act === 'chat-send') { e.preventDefault(); send(); }
     else if (act === 'chat-emoji') { e.preventDefault(); toggleEmoji(); }
     else if (act === 'chat-attach') { e.preventDefault(); hideEmoji(); attachMenu(); }
+    else if (act === 'chat-camera') { e.preventDefault(); hideEmoji(); const c = document.getElementById('chatCam'); if (c) c.click(); }
     else if (act === 'att-media') { Sheet.close && Sheet.close(); document.getElementById('chatFile').click(); }
     else if (act === 'att-file') { Sheet.close && Sheet.close(); document.getElementById('chatDoc').click(); }
     else if (act === 'att-loc') { Sheet.close && Sheet.close(); shareLocation(); }

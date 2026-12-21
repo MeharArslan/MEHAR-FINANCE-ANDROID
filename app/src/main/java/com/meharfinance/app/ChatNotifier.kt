@@ -48,6 +48,8 @@ object ChatNotifier {
                     if (m.optBoolean("deleted", false)) continue
                     val hidden = m.optJSONArray("hiddenFor")
                     if (hidden != null && (0 until hidden.length()).any { hidden.optString(it) == me }) continue
+                    // mark delivered (double grey tick for the sender) even before the chat is opened
+                    if (!m.optBoolean("delivered", false)) markDelivered(token, cid, docId(m.optString("__name__", "")))
                     notify(ctx, cid, nameOf(token, from), preview(m))
                 }
             }
@@ -138,6 +140,18 @@ object ChatNotifier {
             }
         } catch (_: Throwable) {}
         return out
+    }
+
+    /** Mark one incoming message as delivered (background → sender sees double grey tick). */
+    private fun markDelivered(token: String, cid: String, mid: String) {
+        if (mid.isEmpty()) return
+        try {
+            val c = (URL("$BASE/chats/$cid/messages/$mid?updateMask.fieldPaths=delivered").openConnection() as HttpURLConnection)
+            c.requestMethod = "PATCH"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 20000
+            c.setRequestProperty("Authorization", "Bearer $token"); c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write("""{"fields":{"delivered":{"booleanValue":true}}}""".toByteArray()) }
+            c.responseCode; c.disconnect()
+        } catch (_: Throwable) {}
     }
 
     private fun get(token: String, url: String): JSONObject? {
