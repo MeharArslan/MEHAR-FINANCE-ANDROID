@@ -724,10 +724,12 @@ class MainActivity : Activity() {
         ): Boolean {
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = filePathCallback
+            val accepts = fileChooserParams?.acceptTypes?.filter { it.isNotBlank() && it != "*/*" && it.contains('/') } ?: emptyList()
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "image/*", "application/octet-stream"))
+                // honour the page's accept list; empty (e.g. document attach) means allow every file type
+                if (accepts.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, accepts.toTypedArray())
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }

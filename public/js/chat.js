@@ -88,12 +88,8 @@ const ChatMod = (() => {
   function startPresence() { if (pres) return; pres = setInterval(() => { if (me && !document.hidden) setDoc('/profiles/' + me.uid, { lastSeen: Date.now() }).catch(() => {}); }, 30000); }
 
   /* ---------- list view ---------- */
-  function view(id) { setTimeout(mount, 0);
-    if (id) return `<div class="cv-ph"></div>`;   // conversation is a fixed body overlay, not inside #view
-    return `${typeof moreBack === 'function' ? moreBack() : ''}${head('Chat', 'Your messages')}
-      <div class="btn-row" style="margin:0 0 12px"><button class="btn primary" data-act="chat-new">${I('plus')}New chat</button></div>
-      <div id="chatList" class="chat-list"></div>`;
-  }
+  // both the list and the conversation are full-screen body overlays, not inside #view
+  function view(id) { setTimeout(mount, 0); return `<div class="cv-ph"></div>`; }
   // The conversation lives in a full-screen overlay on <body> — survives the app's #view
   // re-renders (no rebuild churn / ANR) and sits above the app chrome (WhatsApp feel).
   function overlay() {
@@ -107,33 +103,74 @@ const ChatMod = (() => {
     if (r.view !== 'chat') { hideOverlay(); return; }
     if (!me) { await ensureMe(); if (!me) return; }
     startPresence();
+    const o = overlay(); o.style.display = 'flex';
     if (r.id) {
-      const o = overlay(); o.style.display = 'flex';
       if (curChat === r.id && document.getElementById('chatBody')) { ensurePoll(); return; } // already open, intact
       openConversation(r.id);
-    } else { hideOverlay(); renderList(); }
+    } else { curChat = null; stopPoll2(); openListView(); }
   }
-  // leaving the conversation (any navigation) must drop the overlay
-  window.addEventListener('hashchange', () => { const r = route(); if (r.view === 'chat' && r.id) mount(); else hideOverlay(); });
+  // leaving chat (any navigation) must drop the overlay
+  window.addEventListener('hashchange', () => { const r = route(); if (r.view === 'chat') mount(); else hideOverlay(); });
 
-  async function renderList() {
-    const box = document.getElementById('chatList'); if (!box) return;
+  const searchIcon = () => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>`;
+  // full-screen chat list (own header, search, FAB, long-press delete)
+  function openListView() {
+    const o = overlay(); o.style.display = 'flex';
+    if (document.getElementById('chatListFS')) { renderList(); return; }
+    o.innerHTML = `
+      <div class="cv-top list-top">
+        <a class="cv-back" href="#/more">${I('chevL')}</a>
+        <div class="cv-id"><div class="cv-nm">Chats</div></div>
+        <button class="cv-menu" id="listSearchBtn" aria-label="Search">${searchIcon()}</button>
+      </div>
+      <div class="list-search" id="listSearchWrap" style="display:none"><input id="listSearch" class="ls-input" placeholder="Search name…" autocomplete="off"></div>
+      <div id="chatListFS" class="chat-list cv-body"></div>
+      <button class="cv-fab" data-act="chat-new" aria-label="New chat">${I('plus')}</button>`;
+    const sb = document.getElementById('listSearchBtn');
+    sb.onclick = () => { const w = document.getElementById('listSearchWrap'); const on = w.style.display === 'none'; w.style.display = on ? 'block' : 'none'; const s = document.getElementById('listSearch'); if (on) { s.oninput = () => renderList(s.value); s.focus(); } else { s.value = ''; renderList(''); } };
+    renderList();
+  }
+  let _listCache = [];
+  async function renderList(q) {
+    const box = document.getElementById('chatListFS'); if (!box) return;
     if (!box.innerHTML) box.innerHTML = `<div class="chat-load"><span class="spin dark"></span></div>`;
-    let chats = [];
-    try { chats = await query('', 'chats', arrHas('members', me.uid), 100); } catch (e) { box.innerHTML = `<div class="note warn">${I('alert')}<div>${esc2(e.message)}</div></div>`; return; }
-    chats = chats.map(c => ({ ...c, id: idOf(c) })).filter(c => !c['hidden_' + me.uid]).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
-    if (!chats.length) { box.innerHTML = emptyState('users', 'No chats yet', 'Tap “New chat” to message anyone who uses Mehar Finance.'); return; }
-    const rows = await Promise.all(chats.map(async c => {
-      const other = (c.members || []).find(x => x !== me.uid) || me.uid;
-      const p = await getDoc('/profiles/' + other) || {};
-      return { c, name: p.name || 'Unknown', ls: p.lastSeen };
-    }));
-    box.innerHTML = rows.map(r => `
-      <a class="chat-row" href="#/chat/${encodeURIComponent(r.c.id)}">
+    let rows = _listCache;
+    try {
+      let chats = await query('', 'chats', arrHas('members', me.uid), 100);
+      chats = chats.map(c => ({ ...c, id: idOf(c) })).filter(c => !c['hidden_' + me.uid]).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+      rows = await Promise.all(chats.map(async c => {
+        const other = (c.members || []).find(x => x !== me.uid) || me.uid;
+        const p = await getDoc('/profiles/' + other) || {};
+        return { c, name: p.name || 'Unknown', email: p.email || '', ls: p.lastSeen };
+      }));
+      _listCache = rows;
+      try { localStorage.setItem('mfChatList', JSON.stringify(rows)); } catch (e) {}   // offline cache
+    } catch (e) {
+      if (!rows.length) { try { rows = JSON.parse(localStorage.getItem('mfChatList') || '[]'); } catch (_) { rows = []; } }
+    }
+    const f = (q || '').trim().toLowerCase();
+    const shown = f ? rows.filter(r => (r.name + ' ' + r.email).toLowerCase().includes(f)) : rows;
+    if (!shown.length) { box.innerHTML = f ? `<div class="cv-empty">No matches</div>` : emptyState('users', 'No chats yet', 'Tap + to message anyone who uses Mehar Finance.'); return; }
+    box.innerHTML = shown.map(r => `
+      <div class="chat-row" data-cid="${esc2(r.c.id)}" data-nm="${esc2(r.name)}">
         <span class="av lg" data-tone="${tone(r.name)}">${esc2(U.initials(r.name))}${online(r.ls) ? '<i class="dot-on"></i>' : ''}</span>
         <span class="chat-mid"><span class="chat-nm">${esc2(r.name)}</span><span class="chat-last">${esc2(preview(r.c))}</span></span>
         <span class="chat-when">${r.c.lastAt ? clk(r.c.lastAt) : ''}</span>
-      </a>`).join('');
+      </div>`).join('');
+    box.querySelectorAll('.chat-row').forEach(row => {
+      const cid = row.dataset.cid;
+      row.onclick = () => go('chat/' + encodeURIComponent(cid));
+      let t = null, moved = false;
+      row.addEventListener('pointerdown', () => { moved = false; t = setTimeout(() => { if (!moved) listRowMenu(cid, row.dataset.nm); }, 450); });
+      row.addEventListener('pointermove', () => { moved = true; clearTimeout(t); });
+      row.addEventListener('pointerup', () => clearTimeout(t));
+      row.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); listRowMenu(cid, row.dataset.nm); });
+    });
+  }
+  function listRowMenu(cid, nm) {
+    Sheet.open(nm || 'Chat', `
+      <button class="menu-item" data-act="lrow-clear" data-cid="${esc2(cid)}">${I('trash') || ''}Clear chat</button>
+      <button class="menu-item danger" data-act="lrow-del" data-cid="${esc2(cid)}">Delete chat</button>`);
   }
   const preview = c => { const t = c.lastType; return t === 'image' ? '📷 Photo' : t === 'video' ? '🎬 Video' : t === 'audio' ? '🎤 Voice message' : t === 'location' ? '📍 Location' : t === 'file' ? '📎 File' : (c.lastText || '…'); };
 
@@ -148,7 +185,6 @@ const ChatMod = (() => {
       </div>
       <div id="chatOffline" class="cv-off" style="display:none">${I('alert')}<span>No internet — reconnecting…</span></div>
       <div class="cv-body" id="chatBody"></div>
-      <div id="emojiBar" class="emoji-bar" style="display:none"></div>
       <div class="cv-in" id="cvIn">
         <div class="cv-pill">
           <button class="pill-btn" id="emoBtn" data-act="chat-emoji" aria-label="Emoji">${emojiIcon()}</button>
@@ -163,9 +199,10 @@ const ChatMod = (() => {
         <span class="rec-slide">◀ slide to cancel</span>
         <button class="rec-stop" id="recStop">${sendIcon()}</button>
       </div>
-      <input type="file" id="chatFile" accept="image/*,video/*" style="display:none">
-      <input type="file" id="chatCam" accept="image/*" capture="environment" style="display:none">
-      <input type="file" id="chatDoc" style="display:none">`;
+      <div id="emojiBar" class="emoji-bar" style="display:none"></div>
+      <input type="file" id="chatFile" accept="image/*,video/*" class="hidden-file">
+      <input type="file" id="chatCam" accept="image/*" capture="environment" class="hidden-file">
+      <input type="file" id="chatDoc" class="hidden-file">`;
   }
   async function openConversation(cid) {
     curChat = cid; lastSig = ''; partner = null;
@@ -177,7 +214,11 @@ const ChatMod = (() => {
     root.innerHTML = convShell(nm, ls);
     const body = document.getElementById('chatBody');
     if (cached && cached.msgs) { paint(body, cached.msgs, true); }
-    else if (body) { body.innerHTML = `<div class="chat-load"><span class="spin dark"></span></div>`; }
+    else if (body) {
+      let off = null; try { off = JSON.parse(localStorage.getItem('mfMsgs_' + cid) || 'null'); } catch (e) {}   // instant offline paint
+      if (off && off.length) { _cache = off; paint(body, off, true); }
+      else body.innerHTML = `<div class="chat-load"><span class="spin dark"></span></div>`;
+    }
     wireInputs();
     // load fresh details if we had no cache
     if (!partner) {
@@ -276,6 +317,7 @@ const ChatMod = (() => {
       _cache = msgs;
       for (const k in cacheByChat) if (k !== curChat) delete cacheByChat[k];   // keep only current (bound memory)
       cacheByChat[curChat] = { msgs, partner };
+      try { localStorage.setItem('mfMsgs_' + curChat, JSON.stringify(msgs.slice(-40))); } catch (e) {}   // offline cache
       const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '') + (m.read ? 'r' : (m.delivered ? 'v' : ''))).join(',');
       if (sig !== lastSig) { lastSig = sig; paint(body, msgs, forceScroll); }
       markSeen(msgs);
@@ -367,15 +409,51 @@ const ChatMod = (() => {
     return `<svg class="tk" viewBox="0 0 14 12" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l3.2 3.2L11 3.5"/></svg>`;
   }
   function bubbleBody(m) {
-    if (m.type === 'image') return `<img class="bmedia" src="${esc2(m.url)}" data-full="${esc2(m.url)}" loading="lazy">${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
-    if (m.type === 'video') return `<video class="bmedia" src="${esc2(m.url)}" controls preload="none"></video>${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
-    if (m.type === 'audio') return `<audio class="baudio" src="${esc2(m.url)}" controls preload="none"></audio>`;
+    if (m.type === 'image') return `<img class="bmedia" src="${esc2(m.url)}" data-full="${esc2(m.url)}" data-vid="0" loading="lazy">${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
+    if (m.type === 'video') return `<div class="bvid bmedia" data-full="${esc2(m.url)}" data-vid="1"><video src="${esc2(m.url)}#t=0.1" preload="metadata" muted></video><span class="bvid-play">${playIcon()}</span></div>${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
+    if (m.type === 'audio') return `<div class="vn" data-url="${esc2(m.url)}" data-dur="${+m.dur || 0}">
+      <button class="vn-play" aria-label="Play">${playIcon()}</button>
+      <div class="vn-track"><div class="vn-fill"></div><div class="vn-dot"></div></div>
+      <span class="vn-time">${vdur(m.dur)}</span></div>`;
     if (m.type === 'file') return `<a class="bfile" href="${esc2(m.url)}" target="_blank" rel="noopener">${I('file') || '📎'}<span>${esc2(m.name || 'File')}</span></a>`;
     if (m.type === 'location') return `<a class="bloc" href="https://www.google.com/maps?q=${m.lat},${m.lng}" target="_blank" rel="noopener"><span class="bloc-pin">📍</span><span><b>Location</b><small>${(+m.lat).toFixed(5)}, ${(+m.lng).toFixed(5)}</small></span></a>`;
     return `<div class="bt">${esc2(m.text)}</div>`;
   }
+  const playIcon = () => `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`;
+  const pauseIcon = () => `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>`;
+  const vdur = s => { s = +s || 0; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  let vAudio = null, vEl = null;
+  function wireVoice(body) {
+    body.querySelectorAll('.vn').forEach(vn => {
+      const playBtn = vn.querySelector('.vn-play'), fill = vn.querySelector('.vn-fill'), dot = vn.querySelector('.vn-dot'), timeEl = vn.querySelector('.vn-time'), track = vn.querySelector('.vn-track');
+      const url = vn.dataset.url, dur = +vn.dataset.dur || 0;
+      playBtn.onclick = () => {
+        if (vEl === vn && vAudio && !vAudio.paused) { vAudio.pause(); return; }
+        if (vAudio) { try { vAudio.pause(); } catch (e) {} }
+        vAudio = new Audio(url); vEl = vn; playBtn.innerHTML = pauseIcon();
+        vAudio.play().catch(() => { playBtn.innerHTML = playIcon(); toast && toast('Cannot play voice'); });
+        vAudio.ontimeupdate = () => { const d = vAudio.duration || dur || 1; const p = Math.min(100, (vAudio.currentTime / d) * 100); fill.style.width = p + '%'; dot.style.left = p + '%'; timeEl.textContent = vdur(Math.floor(vAudio.currentTime)); };
+        vAudio.onended = () => { playBtn.innerHTML = playIcon(); fill.style.width = '0%'; dot.style.left = '0%'; timeEl.textContent = vdur(dur); vAudio = null; vEl = null; };
+        vAudio.onpause = () => { playBtn.innerHTML = playIcon(); };
+        vAudio.onplay = () => { playBtn.innerHTML = pauseIcon(); };
+      };
+      if (track) track.onclick = e => { if (vEl !== vn || !vAudio) return; const r = track.getBoundingClientRect(); vAudio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (vAudio.duration || dur); };
+    });
+  }
+  // full-screen media viewer (WhatsApp style)
+  function openViewer(url, isVid) {
+    let v = document.getElementById('mediaView');
+    if (!v) { v = document.createElement('div'); v.id = 'mediaView'; v.className = 'media-view'; document.body.appendChild(v); }
+    v.innerHTML = `<button class="mv-x" id="mvX" aria-label="Close">✕</button>
+      <div class="mv-body">${isVid ? `<video src="${esc2(url)}" controls autoplay playsinline class="mv-media"></video>` : `<img src="${esc2(url)}" class="mv-media">`}</div>`;
+    v.style.display = 'flex';
+    const close = () => { v.style.display = 'none'; v.innerHTML = ''; };
+    document.getElementById('mvX').onclick = close;
+    v.querySelector('.mv-body').onclick = e => { if (e.target.classList.contains('mv-body')) close(); };
+  }
   function bindBubbles(body) {
-    body.querySelectorAll('.bmedia[data-full]').forEach(im => im.onclick = () => window.open(im.dataset.full, '_blank'));
+    wireVoice(body);
+    body.querySelectorAll('.bmedia[data-full]').forEach(im => im.onclick = () => openViewer(im.dataset.full, im.dataset.vid === '1'));
     // long-press any bubble -> message actions (WhatsApp style)
     body.querySelectorAll('.bub[data-id]').forEach(b => {
       let t = null, moved = false;
@@ -541,12 +619,14 @@ const ChatMod = (() => {
     else if (act === 'chat-emoji') { e.preventDefault(); toggleEmoji(); }
     else if (act === 'chat-attach') { e.preventDefault(); hideEmoji(); attachMenu(); }
     else if (act === 'chat-camera') { e.preventDefault(); hideEmoji(); const c = document.getElementById('chatCam'); if (c) c.click(); }
-    else if (act === 'att-media') { Sheet.close && Sheet.close(); document.getElementById('chatFile').click(); }
-    else if (act === 'att-file') { Sheet.close && Sheet.close(); document.getElementById('chatDoc').click(); }
-    else if (act === 'att-loc') { Sheet.close && Sheet.close(); shareLocation(); }
+    else if (act === 'att-media') { const el = document.getElementById('chatFile'); if (el) el.click(); setTimeout(() => Sheet.close && Sheet.close(), 0); }
+    else if (act === 'att-file') { const el = document.getElementById('chatDoc'); if (el) el.click(); setTimeout(() => Sheet.close && Sheet.close(), 0); }
+    else if (act === 'att-loc') { setTimeout(() => Sheet.close && Sheet.close(), 0); shareLocation(); }
     else if (act === 'chat-menu') { e.preventDefault(); hideEmoji(); chatMenu(); }
     else if (act === 'chat-clear') clearChat();
     else if (act === 'chat-delete') deleteChat();
+    else if (act === 'lrow-clear') { Sheet.close && Sheet.close(); setDoc('/chats/' + a.dataset.cid, { ['cleared_' + me.uid]: Date.now() }).then(() => renderList()); }
+    else if (act === 'lrow-del') { Sheet.close && Sheet.close(); setDoc('/chats/' + a.dataset.cid, { ['cleared_' + me.uid]: Date.now(), ['hidden_' + me.uid]: true }).then(() => renderList()); }
     else if (act === 'msg-copy') { Sheet.close && Sheet.close(); copyMsg(mid); }
     else if (act === 'msg-edit') { Sheet.close && Sheet.close(); editMsg(mid); }
     else if (act === 'msg-editsave') editSave(mid);
