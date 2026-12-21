@@ -89,20 +89,32 @@ const ChatMod = (() => {
 
   /* ---------- list view ---------- */
   function view(id) { setTimeout(mount, 0);
-    if (id) return `<div id="chatRoot" class="cv"></div>`;
+    if (id) return `<div class="cv-ph"></div>`;   // conversation is a fixed body overlay, not inside #view
     return `${typeof moreBack === 'function' ? moreBack() : ''}${head('Chat', 'Your messages')}
       <div class="btn-row" style="margin:0 0 12px"><button class="btn primary" data-act="chat-new">${I('plus')}New chat</button></div>
       <div id="chatList" class="chat-list"></div>`;
   }
+  // The conversation lives in a full-screen overlay on <body> — survives the app's #view
+  // re-renders (no rebuild churn / ANR) and sits above the app chrome (WhatsApp feel).
+  function overlay() {
+    let o = document.getElementById('cvOverlay');
+    if (!o) { o = document.createElement('div'); o.id = 'cvOverlay'; o.className = 'cv-overlay'; document.body.appendChild(o); }
+    return o;
+  }
+  function hideOverlay() { const o = document.getElementById('cvOverlay'); if (o) { o.style.display = 'none'; o.innerHTML = ''; } curChat = null; stopPoll2(); }
   async function mount() {
-    const r = route(); if (r.view !== 'chat') { stopPoll(); return; }
+    const r = route();
+    if (r.view !== 'chat') { hideOverlay(); return; }
     if (!me) { await ensureMe(); if (!me) return; }
     startPresence();
     if (r.id) {
-      if (curChat === r.id && document.getElementById('chatBody')) { ensurePoll(); return; } // already open, intact — nothing to do
+      const o = overlay(); o.style.display = 'flex';
+      if (curChat === r.id && document.getElementById('chatBody')) { ensurePoll(); return; } // already open, intact
       openConversation(r.id);
-    } else { curChat = null; stopPoll2(); renderList(); }
+    } else { hideOverlay(); renderList(); }
   }
+  // leaving the conversation (any navigation) must drop the overlay
+  window.addEventListener('hashchange', () => { const r = route(); if (r.view === 'chat' && r.id) mount(); else hideOverlay(); });
 
   async function renderList() {
     const box = document.getElementById('chatList'); if (!box) return;
@@ -147,7 +159,7 @@ const ChatMod = (() => {
   }
   async function openConversation(cid) {
     curChat = cid; lastSig = ''; partner = null;
-    const root = document.getElementById('chatRoot'); if (!root) return;
+    const root = overlay(); root.style.display = 'flex';
     // paint instantly from cache so re-mounts never flash a spinner
     const cached = cacheByChat[cid];
     let chat = null, nm = 'Chat', ls = null;
@@ -208,7 +220,7 @@ const ChatMod = (() => {
     const body = document.getElementById('chatBody'); if (!body) { stopPoll(); return; }
     refreshing = true;
     try {
-      let msgs = await query('/chats/' + curChat, 'messages', null, 150);
+      let msgs = await query('/chats/' + curChat, 'messages', null, 60);
       msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid)).sort((a, b) => (a.at || 0) - (b.at || 0));
       setOffline(false);
       _cache = msgs;
@@ -235,14 +247,14 @@ const ChatMod = (() => {
   // recipient marks incoming messages delivered + read (chat is open & visible)
   function markSeen(msgs) {
     if (document.hidden) return;
-    msgs.forEach(m => {
-      if (m.from !== me.uid) {
-        const patch = {};
-        if (!m.delivered) patch.delivered = true;
-        if (!m.read) patch.read = true;
-        if (Object.keys(patch).length) setDoc(`/chats/${curChat}/messages/${m.id}`, patch).catch(() => {});
-      }
-    });
+    let n = 0;                                   // cap per cycle so a big backlog can't storm the network
+    for (let i = msgs.length - 1; i >= 0 && n < 12; i--) {
+      const m = msgs[i];
+      if (m.from === me.uid) continue;
+      if (m.delivered && m.read) continue;
+      setDoc(`/chats/${curChat}/messages/${m.id}`, { delivered: true, read: true }).catch(() => {});
+      n++;
+    }
   }
   let _cache = [];
   const _members = () => (partner && partner.uid) ? [me.uid, partner.uid] : (curChat ? curChat.split('__') : [me.uid]);
