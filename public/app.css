@@ -589,3 +589,20 @@ input:disabled{opacity:.55}
 .cv-send{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;cursor:pointer;transition:transform .1s}
 .cv-send:active{transform:scale(.92)}
 .cv-send.rec{background:#ef4444;animation:pulseRec 1s infinite}
+
+/* ===== Chat v5: visible ticks, no text-select, email line, header menu ===== */
+/* out bubble is light — ticks must be dark; read = strong blue so it clearly stands out */
+.bub.out .tk{color:#3a3a66}
+.bub.out .tk.read{color:#0a53ff}
+.bub.in .tk{color:#8a93a8}
+/* long-press must not select text */
+.cv-overlay,.cv-body,.bub,.bmeta,.cv-top{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.cv-pill .cv-text{-webkit-user-select:text;user-select:text}
+/* header: name / status / email */
+.cv-top .cv-id{flex:1;min-width:0;overflow:hidden}
+.cv-nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-seen{font-size:12.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-mail{font-size:11px;color:var(--text-3);opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-menu{flex:none;width:40px;height:40px;border:0;background:none;color:var(--text);font-size:22px;line-height:1;border-radius:50%;cursor:pointer}
+.cv-menu:active{background:var(--surface-2)}
+.menu-item.danger{color:#ff5a5a}

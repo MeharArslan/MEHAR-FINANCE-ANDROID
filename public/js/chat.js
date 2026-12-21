@@ -121,7 +121,7 @@ const ChatMod = (() => {
     if (!box.innerHTML) box.innerHTML = `<div class="chat-load"><span class="spin dark"></span></div>`;
     let chats = [];
     try { chats = await query('', 'chats', arrHas('members', me.uid), 100); } catch (e) { box.innerHTML = `<div class="note warn">${I('alert')}<div>${esc2(e.message)}</div></div>`; return; }
-    chats = chats.map(c => ({ ...c, id: idOf(c) })).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+    chats = chats.map(c => ({ ...c, id: idOf(c) })).filter(c => !c['hidden_' + me.uid]).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
     if (!chats.length) { box.innerHTML = emptyState('users', 'No chats yet', 'Tap “New chat” to message anyone who uses Mehar Finance.'); return; }
     const rows = await Promise.all(chats.map(async c => {
       const other = (c.members || []).find(x => x !== me.uid) || me.uid;
@@ -143,7 +143,8 @@ const ChatMod = (() => {
       <div class="cv-top">
         <a class="cv-back" href="#/chat">${I('chevL')}</a>
         <span class="av" data-tone="${tone(nm)}">${esc2(U.initials(nm))}</span>
-        <div class="cv-id"><div class="cv-nm">${esc2(nm)}</div><div class="cv-seen" id="cvSeen">${esc2(seenTxt(lastSeen))}</div></div>
+        <div class="cv-id"><div class="cv-nm">${esc2(nm)}</div><div class="cv-seen" id="cvSeen">${esc2(seenTxt(lastSeen))}</div><div class="cv-mail" id="cvMail"></div></div>
+        <button class="cv-menu" data-act="chat-menu" aria-label="Menu">⋮</button>
       </div>
       <div id="chatOffline" class="cv-off" style="display:none">${I('alert')}<span>No internet — reconnecting…</span></div>
       <div class="cv-body" id="chatBody"></div>
@@ -179,9 +180,10 @@ const ChatMod = (() => {
       if (!chat) { if (body) body.innerHTML = `<div class="note warn" style="margin:16px">${I('alert')}<div>Chat not found.</div></div>`; return; }
       const other = (chat.members || []).find(x => x !== me.uid) || me.uid;
       partner = await getDoc('/profiles/' + other) || { name: 'Unknown' };
-      const top = document.querySelector('.cv-nm'), sn = document.getElementById('cvSeen');
+      const top = document.querySelector('.cv-nm'), sn = document.getElementById('cvSeen'), ml = document.getElementById('cvMail');
       if (top) top.textContent = partner.name || 'Unknown';
       if (sn) sn.textContent = seenTxt(partner.lastSeen);
+      if (ml) ml.textContent = partner.email || '';
       const av = document.querySelector('.cv-top .av'); if (av) { av.textContent = U.initials(partner.name || 'Unknown'); av.dataset.tone = tone(partner.name || ''); }
     }
     await refresh(true);
@@ -190,7 +192,8 @@ const ChatMod = (() => {
   function wireInputs() {
     const ti = document.getElementById('chatText'); if (!ti) return;
     ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
-    ti.addEventListener('input', () => { toggleSendMic(); });
+    ti.addEventListener('input', () => { toggleSendMic(); setTyping('typing'); });
+    ti.addEventListener('blur', () => setTyping(''));
     ti.addEventListener('focus', () => hideEmoji());
     const cf = document.getElementById('chatFile'); if (cf) cf.onchange = e => pickFile(e, 'media');
     const cc = document.getElementById('chatCam'); if (cc) cc.onchange = e => pickFile(e, 'media');
@@ -227,18 +230,28 @@ const ChatMod = (() => {
     const body = document.getElementById('chatBody'); if (!body) { stopPoll(); return; }
     refreshing = true;
     try {
-      let msgs = await query('/chats/' + curChat, 'messages', null, 60);
-      msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid)).sort((a, b) => (a.at || 0) - (b.at || 0));
+      const otherUid = _members().find(x => x !== me.uid) || '';
+      const chatDoc = await getDoc('/chats/' + curChat) || {};
+      const clearedMe = +chatDoc['cleared_' + me.uid] || 0;
+      let msgs = await query('/chats/' + curChat, 'messages', null, 40);
+      msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid) && (m.at || 0) > clearedMe).sort((a, b) => (a.at || 0) - (b.at || 0));
       setOffline(false);
       _cache = msgs;
+      for (const k in cacheByChat) if (k !== curChat) delete cacheByChat[k];   // keep only current (bound memory)
       cacheByChat[curChat] = { msgs, partner };
       const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '') + (m.read ? 'r' : (m.delivered ? 'v' : ''))).join(',');
-      if (sig !== lastSig) {
-        lastSig = sig;
-        paint(body, msgs, forceScroll);
-      }
+      if (sig !== lastSig) { lastSig = sig; paint(body, msgs, forceScroll); }
       markSeen(msgs);
-      if (partner) { const p = await getDoc('/profiles/' + ((_members().find(x => x !== me.uid)) || '')); if (p) { partner = p; const s = document.getElementById('cvSeen'); if (s) s.textContent = seenTxt(p.lastSeen); } }
+      // partner presence + typing/recording indicator
+      if (otherUid) {
+        const p = await getDoc('/profiles/' + otherUid); if (p) partner = p;
+        const s = document.getElementById('cvSeen');
+        if (s) {
+          const act = chatDoc['act_' + otherUid], actAt = +chatDoc['actAt_' + otherUid] || 0;
+          if (act && (Date.now() - actAt) < 6000) s.textContent = act === 'rec' ? 'recording…' : 'typing…';
+          else s.textContent = seenTxt(partner && partner.lastSeen);
+        }
+      }
     } catch (e) { setOffline(true); } finally { refreshing = false; }
   }
   function paint(body, msgs, forceScroll) {
@@ -266,6 +279,35 @@ const ChatMod = (() => {
   let _cache = [];
   const _members = () => (partner && partner.uid) ? [me.uid, partner.uid] : (curChat ? curChat.split('__') : [me.uid]);
 
+  // typing / recording indicator (debounced writes to the chat doc)
+  let typingAt = 0;
+  function setTyping(kind) {
+    if (!curChat) return;
+    const now = Date.now();
+    if (kind && now - typingAt < 2500) return;
+    typingAt = kind ? now : 0;
+    setDoc('/chats/' + curChat, { ['act_' + me.uid]: kind || '', ['actAt_' + me.uid]: kind ? now : 0 }).catch(() => {});
+  }
+
+  /* ---------- chat-level menu: clear / delete ---------- */
+  function chatMenu() {
+    Sheet.open('Options', `
+      <button class="menu-item" data-act="chat-clear">${I('trash') || ''}Clear chat</button>
+      <button class="menu-item danger" data-act="chat-delete">Delete chat</button>`);
+  }
+  async function clearChat() {
+    Sheet.close && Sheet.close();
+    if (!curChat) return;
+    await setDoc('/chats/' + curChat, { ['cleared_' + me.uid]: Date.now() });
+    lastSig = ''; refresh(true);
+  }
+  async function deleteChat() {
+    Sheet.close && Sheet.close();
+    if (!curChat) return;
+    await setDoc('/chats/' + curChat, { ['cleared_' + me.uid]: Date.now(), ['hidden_' + me.uid]: true });
+    go('chat');
+  }
+
   function renderMsgs(msgs) {
     if (!msgs.length) return `<div class="cv-empty">👋 Say hello to start the conversation</div>`;
     let html = '', lastDay = '', lastFrom = '';
@@ -276,7 +318,7 @@ const ChatMod = (() => {
       const grp = (m.from === lastFrom); lastFrom = m.from;
       if (m.deleted) { html += `<div class="bub ${mine ? 'out' : 'in'} del ${grp ? 'grp' : ''}">🚫 This message was deleted</div>`; return; }
       html += `<div class="bub ${mine ? 'out' : 'in'} ${grp ? 'grp' : ''}" data-id="${m.id}">${bubbleBody(m)}
-        <span class="bmeta">${m.edited ? 'edited · ' : ''}${clk(m.at)}${mine ? ` ${tick(m)}<button class="bmenu" data-mid="${m.id}" aria-label="Options">⋮</button>` : ''}</span></div>`;
+        <span class="bmeta">${m.edited ? 'edited · ' : ''}${clk(m.at)}${mine ? ` ${tick(m)}` : ''}</span></div>`;
     });
     return html;
   }
@@ -289,15 +331,24 @@ const ChatMod = (() => {
   }
   function bubbleBody(m) {
     if (m.type === 'image') return `<img class="bmedia" src="${esc2(m.url)}" data-full="${esc2(m.url)}" loading="lazy">${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
-    if (m.type === 'video') return `<video class="bmedia" src="${esc2(m.url)}" controls preload="metadata"></video>${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
+    if (m.type === 'video') return `<video class="bmedia" src="${esc2(m.url)}" controls preload="none"></video>${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
     if (m.type === 'audio') return `<audio class="baudio" src="${esc2(m.url)}" controls preload="none"></audio>`;
     if (m.type === 'file') return `<a class="bfile" href="${esc2(m.url)}" target="_blank" rel="noopener">${I('file') || '📎'}<span>${esc2(m.name || 'File')}</span></a>`;
     if (m.type === 'location') return `<a class="bloc" href="https://www.google.com/maps?q=${m.lat},${m.lng}" target="_blank" rel="noopener"><span class="bloc-pin">📍</span><span><b>Location</b><small>${(+m.lat).toFixed(5)}, ${(+m.lng).toFixed(5)}</small></span></a>`;
     return `<div class="bt">${esc2(m.text)}</div>`;
   }
   function bindBubbles(body) {
-    body.querySelectorAll('.bmenu').forEach(b => b.onclick = ev => { ev.stopPropagation(); const m = _cache.find(x => x.id === b.dataset.mid); msgMenu(b.dataset.mid, m); });
     body.querySelectorAll('.bmedia[data-full]').forEach(im => im.onclick = () => window.open(im.dataset.full, '_blank'));
+    // long-press any bubble -> message actions (WhatsApp style)
+    body.querySelectorAll('.bub[data-id]').forEach(b => {
+      let t = null, moved = false;
+      const open = () => { const m = _cache.find(x => x.id === b.dataset.id); if (m && !m.deleted) msgMenu(b.dataset.id, m); };
+      b.addEventListener('pointerdown', () => { moved = false; t = setTimeout(() => { if (!moved) open(); }, 430); });
+      b.addEventListener('pointermove', () => { moved = true; clearTimeout(t); });
+      b.addEventListener('pointerup', () => clearTimeout(t));
+      b.addEventListener('pointercancel', () => clearTimeout(t));
+      b.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); open(); });
+    });
   }
 
   /* ---------- send / media / voice / location ---------- */
@@ -309,7 +360,7 @@ const ChatMod = (() => {
   }
   async function send() {
     const inp = document.getElementById('chatText'); if (!inp) return;
-    const text = inp.value.trim(); if (!text) return; inp.value = ''; toggleSendMic(); hideEmoji();
+    const text = inp.value.trim(); if (!text) return; inp.value = ''; toggleSendMic(); hideEmoji(); setTyping('');
     try { await pushMsg({ type: 'text', text }); } catch (e) { toast && toast('Could not send — check internet'); inp.value = text; toggleSendMic(); }
   }
   function attachMenu() {
@@ -348,13 +399,13 @@ const ChatMod = (() => {
       const mr = new MediaRecorder(stream); const chunks = [];
       mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
       mr.start(); recState = { mr, stream, chunks, t0: Date.now(), cancel: false };
-      btn.classList.add('rec');
+      btn.classList.add('rec'); setTyping('rec');
       let overlay = document.getElementById('recOv'); if (!overlay) { overlay = el2('div', 'rec-ov'); overlay.id = 'recOv'; document.body.appendChild(overlay); }
       overlay.innerHTML = `<span class="rec-dot"></span> Recording… release to send, slide left to cancel`;
     } catch (e) { toast && toast('Mic permission needed'); }
   }
   async function micUp() {
-    const st = recState; recState = null;
+    const st = recState; recState = null; setTyping('');
     const btn = document.getElementById('cvSend'); if (btn) btn.classList.remove('rec');
     const ov = document.getElementById('recOv'); if (ov) ov.remove();
     if (!st) return;
@@ -374,11 +425,19 @@ const ChatMod = (() => {
   /* ---------- message menu ---------- */
   function msgMenu(mid, m) {
     if (!m) return;
-    const editable = m.type === 'text';
+    const mine = m.from === me.uid;
+    const canCopy = m.type === 'text' && m.text;
     Sheet.open('Message', `
-      ${editable ? `<button class="menu-item" data-act="msg-edit" data-mid="${mid}">${I('edit')}Edit</button>` : ''}
-      <button class="menu-item" data-act="msg-delall" data-mid="${mid}">${I('trash')}Delete for everyone</button>
-      <button class="menu-item" data-act="msg-delme" data-mid="${mid}">Delete for me</button>`);
+      ${canCopy ? `<button class="menu-item" data-act="msg-copy" data-mid="${mid}">${I('copy') || ''}Copy</button>` : ''}
+      ${mine && m.type === 'text' ? `<button class="menu-item" data-act="msg-edit" data-mid="${mid}">${I('edit')}Edit</button>` : ''}
+      <button class="menu-item" data-act="msg-delme" data-mid="${mid}">Delete for me</button>
+      ${mine ? `<button class="menu-item danger" data-act="msg-delall" data-mid="${mid}">${I('trash')}Delete for everyone</button>` : ''}`);
+  }
+  function copyMsg(mid) {
+    const m = _cache.find(x => x.id === mid); if (!m) return;
+    const txt = m.text || '';
+    try { navigator.clipboard.writeText(txt); } catch (e) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (_) {} t.remove(); }
+    toast && toast('Copied');
   }
   function editMsg(mid) {
     const cur = (_cache.find(x => x.id === mid) || {}).text || '';
@@ -399,7 +458,7 @@ const ChatMod = (() => {
   async function openUser(uid) {
     const found = await getDoc('/profiles/' + uid); if (!found) { toast && toast('User not found'); return; }
     const cid = chatId(me.uid, uid);
-    try { await setDoc('/chats/' + cid, { members: [me.uid, uid], emails: [me.email, found.email || ''], lastAt: Date.now(), lastText: '' }); } catch (e) {}
+    try { await setDoc('/chats/' + cid, { members: [me.uid, uid], emails: [me.email, found.email || ''], lastAt: Date.now(), lastText: '', ['hidden_' + me.uid]: false }); } catch (e) {}
     Sheet.close && Sheet.close(); go('chat/' + encodeURIComponent(cid));
   }
 
@@ -421,6 +480,10 @@ const ChatMod = (() => {
     else if (act === 'att-media') { Sheet.close && Sheet.close(); document.getElementById('chatFile').click(); }
     else if (act === 'att-file') { Sheet.close && Sheet.close(); document.getElementById('chatDoc').click(); }
     else if (act === 'att-loc') { Sheet.close && Sheet.close(); shareLocation(); }
+    else if (act === 'chat-menu') { e.preventDefault(); hideEmoji(); chatMenu(); }
+    else if (act === 'chat-clear') clearChat();
+    else if (act === 'chat-delete') deleteChat();
+    else if (act === 'msg-copy') { Sheet.close && Sheet.close(); copyMsg(mid); }
     else if (act === 'msg-edit') { Sheet.close && Sheet.close(); editMsg(mid); }
     else if (act === 'msg-editsave') editSave(mid);
     else if (act === 'msg-delall') { Sheet.close && Sheet.close(); delAll(mid); }
