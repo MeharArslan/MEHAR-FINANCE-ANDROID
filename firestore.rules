@@ -142,10 +142,14 @@ service cloud.firestore {
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members; }
         allow read: if member();
         allow create: if member() && request.resource.data.from == request.auth.uid;
-        // sender may edit/delete own message; any member may add themselves to hiddenFor (delete for me)
+        // sender may edit/delete own message; any member may add themselves to hiddenFor
+        // (delete for me) or mark a message delivered/read (receipts).
         allow update: if member() && (
           resource.data.from == request.auth.uid
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hiddenFor']));
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hiddenFor'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delivered','read'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['delivered'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
         allow delete: if false;
       }
     }

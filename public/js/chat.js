@@ -1,12 +1,16 @@
 'use strict';
 /* Mehar Finance — Chat (WhatsApp-style) inside the app, under More.
-   Firestore REST (same Firebase + Google login) with fast polling; media/voice
-   via Firebase Storage REST; location via the browser. 1-to-1 only.            */
+   Firestore REST (same Firebase + Google login) for messages/presence with light
+   polling; media/voice uploaded to the user's own VPS (meharbackup) so no Firebase
+   Storage is needed; location via the browser. 1-to-1 only.
+   Smooth: repaint from cache on re-mount (no spinner flash), rebuild only on real
+   change. Ticks: sent (✓) / delivered (✓✓) / read (✓✓ blue). Offline banner.      */
 const ChatMod = (() => {
   const PROJ = 'mehar-finance-app';
   const BASE = `https://firestore.googleapis.com/v1/projects/${PROJ}/databases/(default)/documents`;
-  const BUCKETS = ['mehar-finance-app.firebasestorage.app', 'mehar-finance-app.appspot.com'];
-  let me = null, curChat = null, lastSig = '', poll = null, pres = null, refreshing = false, partner = null, recState = null;
+  const VPS = 'https://meharbackup.duckdns.org';            // media/voice host
+  let me = null, curChat = null, lastSig = '', poll = null, pres = null, refreshing = false, partner = null, recState = null, offline = false;
+  const cacheByChat = {};                                    // cid -> last messages (instant repaint)
 
   /* ---------- Firestore REST ---------- */
   function enc(v) {
@@ -46,20 +50,17 @@ const ChatMod = (() => {
   }
   const arrHas = (f, v) => ({ fieldFilter: { field: { fieldPath: f }, op: 'ARRAY_CONTAINS', value: enc(v) } });
 
-  /* ---------- Storage REST (media/voice) ---------- */
-  async function upload(path, blob, mime) {
+  /* ---------- VPS media/voice upload ---------- */
+  async function vpsUpload(blob, mime, name) {
     const t = await tok(); if (!t) throw new Error('not signed in');
-    let lastErr = '';
-    for (const b of BUCKETS) {
-      try {
-        const r = await fetch(`https://firebasestorage.googleapis.com/v0/b/${b}/o?uploadType=media&name=${encodeURIComponent(path)}`,
-          { method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': mime || 'application/octet-stream' }, body: blob });
-        if (!r.ok) { lastErr = 'storage ' + r.status; continue; }
-        const j = await r.json(); const dt = (j.downloadTokens || '').split(',')[0];
-        return `https://firebasestorage.googleapis.com/v0/b/${b}/o/${encodeURIComponent(path)}?alt=media&token=${dt}`;
-      } catch (e) { lastErr = e.message; }
-    }
-    throw new Error(lastErr || 'upload failed');
+    const fd = new FormData();
+    fd.append('mime', mime || 'application/octet-stream');
+    if (name) fd.append('name', name);
+    fd.append('blob', blob, name || 'file');
+    const r = await fetch(VPS + '/api/chat/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + t }, body: fd });
+    if (!r.ok) throw new Error('upload ' + r.status);
+    const j = await r.json();
+    return VPS + j.url;                                     // absolute URL for <img>/<audio>/<video>
   }
 
   /* ---------- helpers ---------- */
@@ -84,7 +85,7 @@ const ChatMod = (() => {
     try { await setDoc('/profiles/' + me.uid, { uid: me.uid, email: me.email, name: me.name, lastSeen: Date.now() }); } catch (e) {}
     return me;
   }
-  function startPresence() { if (pres) return; pres = setInterval(() => { if (me) setDoc('/profiles/' + me.uid, { lastSeen: Date.now() }).catch(() => {}); }, 30000); }
+  function startPresence() { if (pres) return; pres = setInterval(() => { if (me && !document.hidden) setDoc('/profiles/' + me.uid, { lastSeen: Date.now() }).catch(() => {}); }, 30000); }
 
   /* ---------- list view ---------- */
   function view(id) { setTimeout(mount, 0);
@@ -98,7 +99,7 @@ const ChatMod = (() => {
     if (!me) { await ensureMe(); if (!me) return; }
     startPresence();
     if (r.id) {
-      if (curChat === r.id && document.getElementById('chatBody')) { ensurePoll(); return; } // already open — no rebuild (prevents churn/ANR)
+      if (curChat === r.id && document.getElementById('chatBody')) { ensurePoll(); return; } // already open, intact — nothing to do
       openConversation(r.id);
     } else { curChat = null; stopPoll2(); renderList(); }
   }
@@ -125,72 +126,131 @@ const ChatMod = (() => {
   const preview = c => { const t = c.lastType; return t === 'image' ? '📷 Photo' : t === 'video' ? '🎬 Video' : t === 'audio' ? '🎤 Voice message' : t === 'location' ? '📍 Location' : t === 'file' ? '📎 File' : (c.lastText || '…'); };
 
   /* ---------- conversation ---------- */
-  async function openConversation(cid) {
-    curChat = cid; lastSig = ''; partner = null;
-    const root = document.getElementById('chatRoot'); if (!root) return;
-    root.innerHTML = `<div class="chat-load"><span class="spin dark"></span></div>`;
-    const chat = await getDoc('/chats/' + cid);
-    if (!chat) { root.innerHTML = `<div class="note warn" style="margin:16px">${I('alert')}<div>Chat not found.</div></div>`; return; }
-    const other = (chat.members || []).find(x => x !== me.uid) || me.uid;
-    partner = await getDoc('/profiles/' + other) || { name: 'Unknown' };
-    const nm = partner.name || 'Unknown';
-    root.innerHTML = `
+  function convShell(nm, lastSeen) {
+    return `
       <div class="cv-top">
         <a class="cv-back" href="#/chat">${I('chevL')}</a>
         <span class="av" data-tone="${tone(nm)}">${esc2(U.initials(nm))}</span>
-        <div class="cv-id"><div class="cv-nm">${esc2(nm)}</div><div class="cv-seen" id="cvSeen">${esc2(seenTxt(partner.lastSeen))}</div></div>
+        <div class="cv-id"><div class="cv-nm">${esc2(nm)}</div><div class="cv-seen" id="cvSeen">${esc2(seenTxt(lastSeen))}</div></div>
       </div>
-      <div class="cv-body" id="chatBody"><div class="chat-load"><span class="spin dark"></span></div></div>
+      <div id="chatOffline" class="cv-off" style="display:none">${I('alert')}<span>No internet — reconnecting…</span></div>
+      <div class="cv-body" id="chatBody"></div>
+      <div id="emojiBar" class="emoji-bar" style="display:none"></div>
       <div class="cv-in">
+        <button class="cv-attach" data-act="chat-emoji" aria-label="Emoji">${emojiIcon()}</button>
         <button class="cv-attach" data-act="chat-attach" aria-label="Attach">${I('plus')}</button>
         <input id="chatText" class="cv-text" placeholder="Message" autocomplete="off">
         <button class="cv-send" id="cvSend" data-act="chat-send" aria-label="Send">${sendIcon()}</button>
       </div>
       <input type="file" id="chatFile" accept="image/*,video/*" style="display:none">
       <input type="file" id="chatDoc" style="display:none">`;
-    const ti = document.getElementById('chatText');
-    ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
-    ti.addEventListener('input', () => toggleSendMic());
-    document.getElementById('chatFile').onchange = e => pickFile(e, 'media');
-    document.getElementById('chatDoc').onchange = e => pickFile(e, 'file');
-    toggleSendMic();
+  }
+  async function openConversation(cid) {
+    curChat = cid; lastSig = ''; partner = null;
+    const root = document.getElementById('chatRoot'); if (!root) return;
+    // paint instantly from cache so re-mounts never flash a spinner
+    const cached = cacheByChat[cid];
+    let chat = null, nm = 'Chat', ls = null;
+    if (cached && cached.partner) { nm = cached.partner.name || 'Chat'; ls = cached.partner.lastSeen; partner = cached.partner; }
+    root.innerHTML = convShell(nm, ls);
+    const body = document.getElementById('chatBody');
+    if (cached && cached.msgs) { paint(body, cached.msgs, true); }
+    else if (body) { body.innerHTML = `<div class="chat-load"><span class="spin dark"></span></div>`; }
+    wireInputs();
+    // load fresh details if we had no cache
+    if (!partner) {
+      chat = await getDoc('/chats/' + cid);
+      if (!chat) { if (body) body.innerHTML = `<div class="note warn" style="margin:16px">${I('alert')}<div>Chat not found.</div></div>`; return; }
+      const other = (chat.members || []).find(x => x !== me.uid) || me.uid;
+      partner = await getDoc('/profiles/' + other) || { name: 'Unknown' };
+      const top = document.querySelector('.cv-nm'), sn = document.getElementById('cvSeen');
+      if (top) top.textContent = partner.name || 'Unknown';
+      if (sn) sn.textContent = seenTxt(partner.lastSeen);
+      const av = document.querySelector('.cv-top .av'); if (av) { av.textContent = U.initials(partner.name || 'Unknown'); av.dataset.tone = tone(partner.name || ''); }
+    }
     await refresh(true);
     ensurePoll();
   }
+  function wireInputs() {
+    const ti = document.getElementById('chatText'); if (!ti) return;
+    ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    ti.addEventListener('input', () => { toggleSendMic(); });
+    ti.addEventListener('focus', () => hideEmoji());
+    const cf = document.getElementById('chatFile'); if (cf) cf.onchange = e => pickFile(e, 'media');
+    const cd = document.getElementById('chatDoc'); if (cd) cd.onchange = e => pickFile(e, 'file');
+    toggleSendMic();
+  }
   const sendIcon = () => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
   const micIcon = () => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`;
+  const emojiIcon = () => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`;
   function toggleSendMic() {
     const inp = document.getElementById('chatText'), btn = document.getElementById('cvSend'); if (!inp || !btn) return;
     if (inp.value.trim()) { btn.dataset.act = 'chat-send'; btn.innerHTML = sendIcon(); btn.classList.remove('rec'); }
     else { btn.dataset.act = 'chat-mic'; btn.innerHTML = micIcon(); }
   }
 
-  async function refresh(scroll) {
+  /* ---------- emoji ---------- */
+  const EMOJIS = ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😉','🙂','😇','🥰','😋','😜','🤗','🤩','😴','😢','😭','😡','🥺','😱','👍','👎','👏','🙏','💪','🔥','✨','🎉','❤️','💔','💯','✅','❌','⭐','😮','😏','🤝','👌','🙌','💐','🌹','☕','🍕','🎂','📍','🎤'];
+  function toggleEmoji() {
+    const bar = document.getElementById('emojiBar'); if (!bar) return;
+    if (bar.style.display === 'none') {
+      if (!bar.innerHTML) bar.innerHTML = EMOJIS.map(e => `<button type="button" class="emoji-btn" data-emo="${e}">${e}</button>`).join('');
+      bar.style.display = 'flex';
+      bar.querySelectorAll('.emoji-btn').forEach(b => b.onclick = () => insertEmoji(b.dataset.emo));
+    } else bar.style.display = 'none';
+  }
+  function hideEmoji() { const bar = document.getElementById('emojiBar'); if (bar) bar.style.display = 'none'; }
+  function insertEmoji(e) { const t = document.getElementById('chatText'); if (!t) return; t.value += e; t.focus(); toggleSendMic(); }
+
+  /* ---------- refresh (smooth, offline-aware, read receipts) ---------- */
+  async function refresh(forceScroll) {
     if (refreshing || !curChat) return;
     const body = document.getElementById('chatBody'); if (!body) { stopPoll(); return; }
     refreshing = true;
     try {
       let msgs = await query('/chats/' + curChat, 'messages', null, 150);
       msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid)).sort((a, b) => (a.at || 0) - (b.at || 0));
+      setOffline(false);
       _cache = msgs;
-      const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '')).join(',');
+      cacheByChat[curChat] = { msgs, partner };
+      const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '') + (m.read ? 'r' : (m.delivered ? 'v' : ''))).join(',');
       if (sig !== lastSig) {
         lastSig = sig;
-        const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 160;
-        body.innerHTML = renderMsgs(msgs);
-        bindBubbles(body);
-        if (scroll || atBottom) body.scrollTop = body.scrollHeight;
+        paint(body, msgs, forceScroll);
       }
+      markSeen(msgs);
       if (partner) { const p = await getDoc('/profiles/' + ((_members().find(x => x !== me.uid)) || '')); if (p) { partner = p; const s = document.getElementById('cvSeen'); if (s) s.textContent = seenTxt(p.lastSeen); } }
-    } catch (e) {} finally { refreshing = false; }
+    } catch (e) { setOffline(true); } finally { refreshing = false; }
   }
-  let _cache = [], _chatCache = null;
+  function paint(body, msgs, forceScroll) {
+    const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 160;
+    body.innerHTML = renderMsgs(msgs);
+    bindBubbles(body);
+    if (forceScroll || atBottom) body.scrollTop = body.scrollHeight;
+  }
+  function setOffline(on) {
+    if (on === offline) return; offline = on;
+    const el = document.getElementById('chatOffline'); if (el) el.style.display = on ? 'flex' : 'none';
+  }
+  // recipient marks incoming messages delivered + read (chat is open & visible)
+  function markSeen(msgs) {
+    if (document.hidden) return;
+    msgs.forEach(m => {
+      if (m.from !== me.uid) {
+        const patch = {};
+        if (!m.delivered) patch.delivered = true;
+        if (!m.read) patch.read = true;
+        if (Object.keys(patch).length) setDoc(`/chats/${curChat}/messages/${m.id}`, patch).catch(() => {});
+      }
+    });
+  }
+  let _cache = [];
   const _members = () => (partner && partner.uid) ? [me.uid, partner.uid] : (curChat ? curChat.split('__') : [me.uid]);
 
   function renderMsgs(msgs) {
     if (!msgs.length) return `<div class="cv-empty">👋 Say hello to start the conversation</div>`;
     let html = '', lastDay = '', lastFrom = '';
-    msgs.forEach((m, i) => {
+    msgs.forEach(m => {
       const d = dayLabel(m.at);
       if (d !== lastDay) { html += `<div class="cv-day"><span>${esc2(d)}</span></div>`; lastDay = d; lastFrom = ''; }
       const mine = m.from === me.uid;
@@ -201,7 +261,13 @@ const ChatMod = (() => {
     });
     return html;
   }
-  const tick = m => `<svg class="tk" viewBox="0 0 18 12" width="16" height="11"><path d="M1 6l3.5 3.5L11 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 9.5L13 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  // ✓ sent | ✓✓ delivered | ✓✓ blue = read
+  function tick(m) {
+    const two = m.read || m.delivered;
+    const cls = 'tk' + (m.read ? ' read' : '');
+    if (two) return `<svg class="${cls}" viewBox="0 0 20 12" width="18" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.5l3.2 3.2L10 3.5"/><path d="M7 9.7L12.8 3.5"/></svg>`;
+    return `<svg class="tk" viewBox="0 0 14 12" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l3.2 3.2L11 3.5"/></svg>`;
+  }
   function bubbleBody(m) {
     if (m.type === 'image') return `<img class="bmedia" src="${esc2(m.url)}" data-full="${esc2(m.url)}" loading="lazy">${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
     if (m.type === 'video') return `<video class="bmedia" src="${esc2(m.url)}" controls preload="metadata"></video>${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
@@ -218,14 +284,14 @@ const ChatMod = (() => {
   /* ---------- send / media / voice / location ---------- */
   async function pushMsg(obj) {
     const mid = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    await setDoc(`/chats/${curChat}/messages/${mid}`, { from: me.uid, at: Date.now(), hiddenFor: [], type: 'text', ...obj });
+    await setDoc(`/chats/${curChat}/messages/${mid}`, { from: me.uid, at: Date.now(), hiddenFor: [], type: 'text', delivered: false, read: false, ...obj });
     await setDoc('/chats/' + curChat, { lastText: obj.text || '', lastType: obj.type || 'text', lastAt: Date.now(), lastFrom: me.uid });
     lastSig = ''; refresh(true);
   }
   async function send() {
     const inp = document.getElementById('chatText'); if (!inp) return;
-    const text = inp.value.trim(); if (!text) return; inp.value = ''; toggleSendMic();
-    try { await pushMsg({ type: 'text', text }); } catch (e) { toast && toast('Could not send: ' + e.message); inp.value = text; toggleSendMic(); }
+    const text = inp.value.trim(); if (!text) return; inp.value = ''; toggleSendMic(); hideEmoji();
+    try { await pushMsg({ type: 'text', text }); } catch (e) { toast && toast('Could not send — check internet'); inp.value = text; toggleSendMic(); }
   }
   function attachMenu() {
     Sheet.open('Share', `
@@ -239,14 +305,12 @@ const ChatMod = (() => {
   }
   async function sendFile(f, kind) {
     if (f.size > 60 * 1024 * 1024) { toast && toast('File too big (max 60 MB)'); return; }
-    const tmpToast = toast && toast('Uploading…');
+    toast && toast('Uploading…');
     try {
-      const ext = (f.name.split('.').pop() || 'bin').toLowerCase();
-      const mid = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-      const url = await upload(`chats/${curChat}/${mid}.${ext}`, f, f.type);
+      const url = await vpsUpload(f, f.type, f.name);
       const type = kind === 'media' ? (f.type.startsWith('video') ? 'video' : 'image') : 'file';
       await pushMsg({ type, url, mime: f.type, name: f.name, size: f.size, text: '' });
-    } catch (e) { toast && toast('Upload failed — enable Firebase Storage. ' + e.message); }
+    } catch (e) { toast && toast('Upload failed — check internet'); }
   }
   function shareLocation() {
     if (!navigator.geolocation) { toast && toast('Location not available'); return; }
@@ -263,11 +327,11 @@ const ChatMod = (() => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream); const chunks = [];
-      mr.ondataavailable = e => chunks.push(e.data);
+      mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
       mr.start(); recState = { mr, stream, chunks, t0: Date.now(), cancel: false };
       btn.classList.add('rec');
       let overlay = document.getElementById('recOv'); if (!overlay) { overlay = el2('div', 'rec-ov'); overlay.id = 'recOv'; document.body.appendChild(overlay); }
-      overlay.innerHTML = `<span class="rec-dot"></span> Recording… release to send, slide to cancel`;
+      overlay.innerHTML = `<span class="rec-dot"></span> Recording… release to send, slide left to cancel`;
     } catch (e) { toast && toast('Mic permission needed'); }
   }
   async function micUp() {
@@ -276,15 +340,15 @@ const ChatMod = (() => {
     const ov = document.getElementById('recOv'); if (ov) ov.remove();
     if (!st) return;
     const dur = Math.round((Date.now() - st.t0) / 1000);
-    const done = new Promise(r => st.mr.onstop = r); st.mr.stop(); await done;
+    const done = new Promise(r => st.mr.onstop = r); try { st.mr.stop(); } catch (e) {} await done;
     st.stream.getTracks().forEach(t => t.stop());
     if (st.cancel || dur < 1) return;
+    toast && toast('Sending voice…');
     try {
       const blob = new Blob(st.chunks, { type: 'audio/webm' });
-      const mid = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-      const url = await upload(`chats/${curChat}/${mid}.webm`, blob, 'audio/webm');
+      const url = await vpsUpload(blob, 'audio/webm', 'voice.webm');
       await pushMsg({ type: 'audio', url, mime: 'audio/webm', dur, text: '' });
-    } catch (e) { toast && toast('Voice upload failed — enable Firebase Storage'); }
+    } catch (e) { toast && toast('Voice send failed — check internet'); }
   }
   const el2 = (t, c) => { const e = document.createElement(t); if (c) e.className = c; return e; };
 
@@ -321,7 +385,7 @@ const ChatMod = (() => {
   }
 
   /* ---------- lifecycle ---------- */
-  function ensurePoll() { if (poll) return; poll = setInterval(() => { if (document.hidden) return; if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 4000); }
+  function ensurePoll() { if (poll) return; poll = setInterval(() => { if (document.hidden) return; if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 3500); }
   function stopPoll2() { if (poll) clearInterval(poll); poll = null; }
   function stopPoll() { stopPoll2(); curChat = null; }
 
@@ -332,7 +396,8 @@ const ChatMod = (() => {
     if (act === 'chat-new') { e.preventDefault(); newChat(); }
     else if (act === 'chat-open-user') openUser(a.dataset.uid);
     else if (act === 'chat-send') { e.preventDefault(); send(); }
-    else if (act === 'chat-attach') { e.preventDefault(); attachMenu(); }
+    else if (act === 'chat-emoji') { e.preventDefault(); toggleEmoji(); }
+    else if (act === 'chat-attach') { e.preventDefault(); hideEmoji(); attachMenu(); }
     else if (act === 'att-media') { Sheet.close && Sheet.close(); document.getElementById('chatFile').click(); }
     else if (act === 'att-file') { Sheet.close && Sheet.close(); document.getElementById('chatDoc').click(); }
     else if (act === 'att-loc') { Sheet.close && Sheet.close(); shareLocation(); }
@@ -344,6 +409,7 @@ const ChatMod = (() => {
   // voice: press & hold mic
   document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-act="chat-mic"]'); if (b) { e.preventDefault(); micDown(b); } });
   document.addEventListener('pointerup', e => { if (recState) micUp(); });
+  document.addEventListener('pointercancel', e => { if (recState) { recState.cancel = true; micUp(); } });
   document.addEventListener('pointermove', e => { if (recState && e.clientX < 80) recState.cancel = true; });
 
   // register profile as soon as signed in (so everyone shows up automatically)

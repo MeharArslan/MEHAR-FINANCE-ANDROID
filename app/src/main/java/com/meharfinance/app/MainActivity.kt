@@ -101,9 +101,9 @@ class MainActivity : Activity() {
         private const val APP_URL = "https://mehar-finance-app.web.app/"
         private const val LEGACY_URL = "file:///android_asset/legacy.html"
         private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com https://firebasestorage.googleapis.com; " +
-            "media-src 'self' data: blob: https://firebasestorage.googleapis.com; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
-            "https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
+            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; " +
+            "media-src 'self' data: blob: https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
 
     private fun prefs() = getSharedPreferences("mehar", MODE_PRIVATE)
