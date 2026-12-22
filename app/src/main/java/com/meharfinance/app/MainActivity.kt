@@ -555,6 +555,17 @@ class MainActivity : Activity() {
         js("window.MFGoogleReady&&window.MFGoogleReady()")
     }
 
+    // TEMP diagnostic: a tiny live memory badge (native + JS heap) so the leak source is visible.
+    private fun injectMemBadge() {
+        try {
+            webView.evaluateJavascript(
+                "(function(){if(document.getElementById('memBadge'))return;var b=document.createElement('div');b.id='memBadge';" +
+                "b.style.cssText='position:fixed;top:2px;left:2px;z-index:999999;background:rgba(0,0,0,.65);color:#5f5;font:10px monospace;padding:2px 5px;border-radius:4px;pointer-events:none';" +
+                "document.documentElement.appendChild(b);setInterval(function(){try{var n=(window.AndroidBridge&&AndroidBridge.nativeHeapMB)?AndroidBridge.nativeHeapMB():'?';" +
+                "var j=(window.performance&&performance.memory)?Math.round(performance.memory.usedJSHeapSize/1048576):'?';b.textContent='N:'+n+' J:'+j+'MB';}catch(e){}},2000);})();", null)
+        } catch (_: Throwable) {}
+    }
+
     private fun openPendingChat() {
         val cid = pendingChat ?: return; pendingChat = null
         if (cid.isBlank()) return
@@ -727,7 +738,7 @@ class MainActivity : Activity() {
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (url != null && url.startsWith(APP_URL)) { injectBackup(); openPendingChat() }
+            if (url != null && url.startsWith(APP_URL)) { injectBackup(); openPendingChat(); injectMemBadge() }
         }
     }
 
@@ -1211,6 +1222,9 @@ class MainActivity : Activity() {
         /** The web app (signed in to Firebase) hands a fresh ID token to the backup engine. */
         @JavascriptInterface
         fun memLog(js: String) { try { logMem("js=" + js) } catch (_: Throwable) {} }
+
+        @JavascriptInterface
+        fun nativeHeapMB(): Int = jvmHeapUsedMB().toInt()
 
         @JavascriptInterface
         fun setBackupToken(token: String, refresh: String) {

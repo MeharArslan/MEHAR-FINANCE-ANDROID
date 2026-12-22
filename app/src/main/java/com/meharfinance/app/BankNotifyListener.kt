@@ -72,8 +72,16 @@ class BankNotifyListener : NotificationListenerService() {
         )
         private val MONEY_TITLE = Regex("(?i)(transaction|debit|credit|fund transfer|payment received|money received)")
 
-        fun isSmsApp(ctx: Context, pkg: String): Boolean =
-            pkg in SMS_APPS || pkg == (try { Telephony.Sms.getDefaultSmsPackage(ctx) } catch (_: Exception) { null })
+        @Volatile private var defSms: String? = null
+        @Volatile private var defSmsAt = 0L
+        // getDefaultSmsPackage() runs a heavy queryIntentActivities (allocates a list of ALL apps)
+        // and was being called on EVERY notification. Cache it for an hour — it almost never changes.
+        private fun defaultSms(ctx: Context): String? {
+            val now = System.currentTimeMillis()
+            if (now - defSmsAt > 3600000L) { defSmsAt = now; defSms = try { Telephony.Sms.getDefaultSmsPackage(ctx) } catch (_: Throwable) { null } }
+            return defSms
+        }
+        fun isSmsApp(ctx: Context, pkg: String): Boolean = pkg in SMS_APPS || pkg == defaultSms(ctx)
 
         @Suppress("DEPRECATION")
         private fun appLabel(ctx: Context, n: Notification, pkg: String): String {
