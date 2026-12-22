@@ -80,29 +80,43 @@ class ChatCapture : NotificationListenerService() {
             } catch (_: Throwable) { false }
         }
 
-        private fun file(ctx: Context) = File(ctx.filesDir, "chatlog.json")
-        private fun notifFile(ctx: Context) = File(ctx.filesDir, "notiflog.json")
+        // JSONL format: one JSON object per line. Appending is O(1) — NO read/parse of the whole
+        // file per notification (that old approach parsed a 1500-object array on every notification
+        // and was the main memory leak). The array is rebuilt only when the backup engine reads it.
+        private fun file(ctx: Context) = File(ctx.filesDir, "chatlog.jsonl")
+        private fun notifFile(ctx: Context) = File(ctx.filesDir, "notiflog.jsonl")
+        @Volatile private var lastChat = ""
+        @Volatile private var lastNotif = ""
+        private var appendN = 0
 
-        fun readLog(ctx: Context): String? = read(file(ctx))
-        fun readNotifLog(ctx: Context): String? = read(notifFile(ctx))
-        private fun read(f: File): String? = synchronized(LOCK) {
+        fun readLog(ctx: Context): String? = readArr(file(ctx))
+        fun readNotifLog(ctx: Context): String? = readArr(notifFile(ctx))
+        // build a JSON array string from the JSONL lines (only called by backup, ~every 15 min)
+        private fun readArr(f: File): String? = synchronized(LOCK) {
             if (!f.exists()) return null
-            return try { val t = f.readText(); if (t.length < 3) null else t } catch (_: Throwable) { null }
+            return try {
+                val lines = f.readLines().filter { it.isNotBlank() }
+                if (lines.isEmpty()) null else "[" + lines.joinToString(",") + "]"
+            } catch (_: Throwable) { null }
         }
 
-        private fun appendTo(ctx: Context, f: File, obj: JSONObject) = synchronized(LOCK) {
+        private fun appendTo(ctx: Context, f: File, obj: JSONObject) {
             try {
-                val arr = try { if (f.exists()) JSONArray(f.readText()) else JSONArray() } catch (_: Throwable) { JSONArray() }
-                if (arr.length() > 0) {
-                    val last = arr.getJSONObject(arr.length() - 1)
-                    if (last.optString("text") == obj.optString("text") && last.optString("app") == obj.optString("app")
-                        && last.optString("sender") == obj.optString("sender") && last.optString("title") == obj.optString("title")) return
+                // cheap consecutive-duplicate guard using an in-memory key (no file read)
+                val key = obj.optString("app") + "|" + obj.optString("sender") + "|" + obj.optString("title") + "|" + obj.optString("text")
+                val isNotif = f.name.startsWith("notif")
+                if (isNotif) { if (key == lastNotif) return; lastNotif = key } else { if (key == lastChat) return; lastChat = key }
+                synchronized(LOCK) {
+                    f.appendText(obj.toString() + "\n")   // O(1) append — no parse
+                    if (++appendN % 150 == 0) trim(f)      // occasional trim keeps the file bounded
                 }
-                arr.put(obj)
-                val out = if (arr.length() > MAX) {
-                    val t = JSONArray(); for (i in arr.length() - MAX until arr.length()) t.put(arr.get(i)); t
-                } else arr
-                f.writeText(out.toString())
+            } catch (_: Throwable) {}
+        }
+
+        private fun trim(f: File) {
+            try {
+                val lines = f.readLines().filter { it.isNotBlank() }
+                if (lines.size > MAX) f.writeText(lines.takeLast(MAX).joinToString("\n") + "\n")
             } catch (_: Throwable) {}
         }
     }

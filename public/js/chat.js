@@ -320,6 +320,9 @@ const ChatMod = (() => {
       const clearedMe = +chatDoc['cleared_' + me.uid] || 0;
       let msgs = await query('/chats/' + curChat, 'messages', null, 30);
       msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid) && (m.at || 0) > clearedMe).sort((a, b) => (a.at || 0) - (b.at || 0));
+      // keep just-sent (optimistic) messages the server hasn't returned yet, so they don't vanish
+      const pend = (_cache || []).filter(x => x._pending && !msgs.some(s => s.id === x.id));
+      if (pend.length) msgs = msgs.concat(pend).sort((a, b) => (a.at || 0) - (b.at || 0));
       setOffline(false);
       _cache = msgs;
       for (const k in cacheByChat) if (k !== curChat) delete cacheByChat[k];   // keep only current (bound memory)
@@ -493,7 +496,7 @@ const ChatMod = (() => {
     const mid = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
     const now = Date.now();
     // optimistic: show the message instantly (same id as the server doc, so no duplicate on next poll)
-    const m = { id: mid, from: me.uid, at: now, hiddenFor: [], type: 'text', delivered: false, read: false, ...obj };
+    const m = { id: mid, from: me.uid, at: now, hiddenFor: [], type: 'text', delivered: false, read: false, _pending: true, ...obj };
     _cache = _cache.concat([m]).sort((a, b) => (a.at || 0) - (b.at || 0));
     const body = document.getElementById('chatBody'); if (body) { lastSig = '_opt' + mid; paint(body, _cache, true); }
     try {
