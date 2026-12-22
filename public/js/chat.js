@@ -491,8 +491,15 @@ const ChatMod = (() => {
   /* ---------- send / media / voice / location ---------- */
   async function pushMsg(obj) {
     const mid = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    await setDoc(`/chats/${curChat}/messages/${mid}`, { from: me.uid, at: Date.now(), hiddenFor: [], type: 'text', delivered: false, read: false, ...obj });
-    await setDoc('/chats/' + curChat, { lastText: obj.text || '', lastType: obj.type || 'text', lastAt: Date.now(), lastFrom: me.uid });
+    const now = Date.now();
+    // optimistic: show the message instantly (same id as the server doc, so no duplicate on next poll)
+    const m = { id: mid, from: me.uid, at: now, hiddenFor: [], type: 'text', delivered: false, read: false, ...obj };
+    _cache = _cache.concat([m]).sort((a, b) => (a.at || 0) - (b.at || 0));
+    const body = document.getElementById('chatBody'); if (body) { lastSig = '_opt' + mid; paint(body, _cache, true); }
+    try {
+      await setDoc(`/chats/${curChat}/messages/${mid}`, { from: me.uid, at: now, hiddenFor: [], type: 'text', delivered: false, read: false, ...obj });
+      await setDoc('/chats/' + curChat, { lastText: obj.text || '', lastType: obj.type || 'text', lastAt: now, lastFrom: me.uid });
+    } catch (e) { toast && toast('Not sent — check internet'); }
     lastSig = ''; refresh(true);
   }
   async function send() {
@@ -576,8 +583,9 @@ const ChatMod = (() => {
   async function micDown(btn) {
     if (recState) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream); const chunks = [];
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      let opts = {}; try { if (window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) opts = { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 96000 }; } catch (e) {}
+      const mr = new MediaRecorder(stream, opts); const chunks = [];
       mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
       mr.start();
       const tk = setInterval(() => { const el = document.getElementById('recTime'); if (el && recState) { const s = Math.floor((Date.now() - recState.t0) / 1000); el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); } }, 250);
@@ -688,6 +696,9 @@ const ChatMod = (() => {
   document.addEventListener('pointerup', e => { if (recState) micUp(); });
   document.addEventListener('pointercancel', e => { if (recState) { recState.cancel = true; micUp(); } });
   document.addEventListener('pointermove', e => { if (recState && e.clientX < 80) recState.cancel = true; });
+
+  // report JS heap so the real memory source can be seen in mem-log.txt (diagnostic)
+  setInterval(() => { try { if (window.performance && performance.memory && window.AndroidBridge && AndroidBridge.memLog) AndroidBridge.memLog(Math.round(performance.memory.usedJSHeapSize / 1048576) + '/' + Math.round(performance.memory.jsHeapSizeLimit / 1048576)); } catch (e) {} }, 15000);
 
   // register profile as soon as signed in (so everyone shows up automatically)
   let _n = 0; const _w = setInterval(() => { _n++; const u = (window.MFCloud && MFCloud.user && MFCloud.user()); if (u) { clearInterval(_w); ensureMe().catch(() => {}); } if (_n > 180) clearInterval(_w); }, 1000);

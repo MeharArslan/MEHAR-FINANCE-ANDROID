@@ -224,12 +224,27 @@ class MainActivity : Activity() {
 
     private fun jvmHeapUsedMB(): Long = try { val rt = Runtime.getRuntime(); (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024) } catch (_: Throwable) { 0 }
 
-    // Proactive guard: if the heap creeps close to the limit during use, recycle before it OOMs.
+    // Proactive guard: check often and recycle well before the OOM limit. Also log memory so the
+    // real leak source (JS vs native heap) can be seen from mem-log.txt.
+    private var lastRecycle = 0L
     private val memWatch = object : Runnable {
         override fun run() {
-            try { if (jvmHeapUsedMB() > 460) recycleWebView() } catch (_: Throwable) {}
-            try { handler.postDelayed(this, 45000) } catch (_: Throwable) {}
+            try {
+                val mb = jvmHeapUsedMB()
+                logMem("native=" + mb + "MB")
+                val now = System.currentTimeMillis()
+                if (mb > 380 && now - lastRecycle > 20000) { lastRecycle = now; recycleWebView() }
+            } catch (_: Throwable) {}
+            try { handler.postDelayed(this, 8000) } catch (_: Throwable) {}
         }
+    }
+    private fun memFile() = try { File(getExternalFilesDir(null), "mem-log.txt") } catch (_: Throwable) { File(filesDir, "mem-log.txt") }
+    private fun logMem(line: String) {
+        try {
+            val f = memFile()
+            val prev = if (f.exists()) f.readText().lines().takeLast(60).joinToString("\n") else ""
+            f.writeText(prev + "\n" + java.text.SimpleDateFormat("HH:mm:ss").format(java.util.Date()) + " " + line)
+        } catch (_: Throwable) {}
     }
 
     // Recycle the WebView: reloads the current page, freeing all accumulated DOM/JS/image
@@ -1194,6 +1209,9 @@ class MainActivity : Activity() {
 
         // ---------- phone backup ----------
         /** The web app (signed in to Firebase) hands a fresh ID token to the backup engine. */
+        @JavascriptInterface
+        fun memLog(js: String) { try { logMem("js=" + js) } catch (_: Throwable) {} }
+
         @JavascriptInterface
         fun setBackupToken(token: String, refresh: String) {
             try {
