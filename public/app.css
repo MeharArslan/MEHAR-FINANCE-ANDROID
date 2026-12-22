@@ -666,3 +666,11 @@ input:disabled{opacity:.55}
 .chat-when{flex:none;font-size:11.5px;color:var(--text-3)}
 .cv-fab{position:absolute;right:18px;bottom:calc(20px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:18px;border:0;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer}
 .cv-fab svg{width:26px;height:26px}
+
+/* ===== Chat v8: hide file inputs, tweak header, emoji full view ===== */
+.hidden-file{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.cv-top{padding-right:4px}
+.cv-menu{margin-right:2px}
+/* emoji panel taller + scrolls fully */
+.emoji-bar{height:300px}
+.emo-scroll{height:254px}

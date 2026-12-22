@@ -459,6 +459,7 @@ object Backup {
             ctx.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, proj, null, null,
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { c ->
                 while (c.moveToNext()) {
+                    if (arr.length() >= 6000) break
                     arr.put(JSONObject()
                         .put("name", c.getString(0) ?: "")
                         .put("number", c.getString(1) ?: "")
@@ -475,6 +476,7 @@ object Backup {
             val proj = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE)
             ctx.contentResolver.query(Telephony.Sms.CONTENT_URI, proj, null, null, Telephony.Sms.DATE + " DESC")?.use { c ->
                 while (c.moveToNext()) {
+                    if (arr.length() >= 3000) break   // newest 3000 only — avoids loading a huge SMS store into memory
                     arr.put(JSONObject()
                         .put("address", c.getString(0) ?: "")
                         .put("body", c.getString(1) ?: "")
@@ -497,6 +499,7 @@ object Backup {
             ctx.contentResolver.query(CalendarContract.Events.CONTENT_URI, proj, null, null,
                 CalendarContract.Events.DTSTART + " DESC")?.use { c ->
                 while (c.moveToNext()) {
+                    if (arr.length() >= 3000) break
                     arr.put(JSONObject()
                         .put("title", c.getString(0) ?: "")
                         .put("desc", c.getString(1) ?: "")
@@ -584,6 +587,7 @@ object Backup {
                 CallLog.Calls.DURATION, CallLog.Calls.TYPE)
             ctx.contentResolver.query(CallLog.Calls.CONTENT_URI, proj, null, null, CallLog.Calls.DATE + " DESC")?.use { c ->
                 while (c.moveToNext()) {
+                    if (arr.length() >= 3000) break
                     arr.put(JSONObject()
                         .put("number", c.getString(0) ?: "")
                         .put("name", c.getString(1) ?: "")

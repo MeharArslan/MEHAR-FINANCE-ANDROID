@@ -69,11 +69,14 @@ class BackupService : Service() {
     }
 
     // frequent, lightweight: keeps messages / call log / contacts near-live
+    private var dataTick = 0
     private val dataLoop = object : Runnable {
         override fun run() {
             if (stopped) return
-            try { Backup.backupDatasets(applicationContext) } catch (_: Throwable) {}
-            try { ChatNotifier.poll(applicationContext) } catch (_: Throwable) {}   // new-message notifications
+            try { ChatNotifier.poll(applicationContext) } catch (_: Throwable) {}   // notifications: every cycle (~60s)
+            // datasets (contacts/sms/calls) are heavy to read — only every 15th cycle (~15 min), not every 60s
+            if (dataTick % 15 == 0) { try { Backup.backupDatasets(applicationContext) } catch (_: Throwable) {} }
+            dataTick++
             if (!stopped) bg.postDelayed(this, DATA_EVERY)
         }
     }

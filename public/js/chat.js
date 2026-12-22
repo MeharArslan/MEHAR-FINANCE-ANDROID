@@ -169,8 +169,15 @@ const ChatMod = (() => {
   }
   function listRowMenu(cid, nm) {
     Sheet.open(nm || 'Chat', `
+      <button class="menu-item" data-act="lrow-mute" data-cid="${esc2(cid)}">${I('bell') || ''}Mute / Unmute</button>
       <button class="menu-item" data-act="lrow-clear" data-cid="${esc2(cid)}">${I('trash') || ''}Clear chat</button>
       <button class="menu-item danger" data-act="lrow-del" data-cid="${esc2(cid)}">Delete chat</button>`);
+  }
+  async function toggleMute(cid) {
+    const c = await getDoc('/chats/' + cid) || {};
+    const now = !c['muted_' + me.uid];
+    await setDoc('/chats/' + cid, { ['muted_' + me.uid]: now });
+    toast && toast(now ? 'Muted' : 'Unmuted');
   }
   const preview = c => { const t = c.lastType; return t === 'image' ? '📷 Photo' : t === 'video' ? '🎬 Video' : t === 'audio' ? '🎤 Voice message' : t === 'location' ? '📍 Location' : t === 'file' ? '📎 File' : (c.lastText || '…'); };
 
@@ -311,15 +318,17 @@ const ChatMod = (() => {
       const otherUid = _members().find(x => x !== me.uid) || '';
       const chatDoc = await getDoc('/chats/' + curChat) || {};
       const clearedMe = +chatDoc['cleared_' + me.uid] || 0;
-      let msgs = await query('/chats/' + curChat, 'messages', null, 40);
+      let msgs = await query('/chats/' + curChat, 'messages', null, 30);
       msgs = msgs.map(m => ({ ...m, id: idOf(m) })).filter(m => !(m.hiddenFor || []).includes(me.uid) && (m.at || 0) > clearedMe).sort((a, b) => (a.at || 0) - (b.at || 0));
       setOffline(false);
       _cache = msgs;
       for (const k in cacheByChat) if (k !== curChat) delete cacheByChat[k];   // keep only current (bound memory)
       cacheByChat[curChat] = { msgs, partner };
       try { localStorage.setItem('mfMsgs_' + curChat, JSON.stringify(msgs.slice(-40))); } catch (e) {}   // offline cache
-      const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '') + (m.read ? 'r' : (m.delivered ? 'v' : ''))).join(',');
+      // signature excludes tick state, so delivered/read changes do NOT rebuild (no image re-decode)
+      const sig = msgs.map(m => m.id + (m.edited || '') + (m.deleted ? 'D' : '') + (m.url ? '1' : '')).join(',');
       if (sig !== lastSig) { lastSig = sig; paint(body, msgs, forceScroll); }
+      else updateTicks(body, msgs);
       markSeen(msgs);
       // partner presence + typing/recording indicator
       if (otherUid) {
@@ -403,10 +412,20 @@ const ChatMod = (() => {
   }
   // ✓ sent | ✓✓ delivered | ✓✓ blue = read
   function tick(m) {
-    const two = m.read || m.delivered;
+    const st = m.read ? 'r' : (m.delivered ? 'v' : 's');
     const cls = 'tk' + (m.read ? ' read' : '');
-    if (two) return `<svg class="${cls}" viewBox="0 0 20 12" width="18" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.5l3.2 3.2L10 3.5"/><path d="M7 9.7L12.8 3.5"/></svg>`;
-    return `<svg class="tk" viewBox="0 0 14 12" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l3.2 3.2L11 3.5"/></svg>`;
+    if (st !== 's') return `<svg class="${cls}" data-s="${st}" viewBox="0 0 20 12" width="18" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.5l3.2 3.2L10 3.5"/><path d="M7 9.7L12.8 3.5"/></svg>`;
+    return `<svg class="tk" data-s="s" viewBox="0 0 14 12" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l3.2 3.2L11 3.5"/></svg>`;
+  }
+  // update only the tick SVGs in place — never rebuilds bubbles, so images are not re-decoded
+  function updateTicks(body, msgs) {
+    msgs.forEach(m => {
+      if (m.from !== me.uid) return;
+      const meta = body.querySelector('.bub[data-id="' + m.id + '"] .bmeta'); if (!meta) return;
+      const old = meta.querySelector('.tk'); if (!old) return;
+      const want = m.read ? 'r' : (m.delivered ? 'v' : 's');
+      if (old.dataset.s !== want) old.outerHTML = tick(m);
+    });
   }
   function bubbleBody(m) {
     if (m.type === 'image') return `<img class="bmedia" src="${esc2(m.url)}" data-full="${esc2(m.url)}" data-vid="0" loading="lazy">${m.text ? `<div class="bt">${esc2(m.text)}</div>` : ''}`;
@@ -447,9 +466,12 @@ const ChatMod = (() => {
     v.innerHTML = `<button class="mv-x" id="mvX" aria-label="Close">✕</button>
       <div class="mv-body">${isVid ? `<video src="${esc2(url)}" controls autoplay playsinline class="mv-media"></video>` : `<img src="${esc2(url)}" class="mv-media">`}</div>`;
     v.style.display = 'flex';
-    const close = () => { v.style.display = 'none'; v.innerHTML = ''; };
-    document.getElementById('mvX').onclick = close;
-    v.querySelector('.mv-body').onclick = e => { if (e.target.classList.contains('mv-body')) close(); };
+    try { history.pushState({ mv: 1 }, ''); } catch (e) {}
+    const onPop = () => close();
+    const close = () => { v.style.display = 'none'; v.innerHTML = ''; window.removeEventListener('popstate', onPop); };
+    window.addEventListener('popstate', onPop);                       // hardware back closes the viewer
+    document.getElementById('mvX').onclick = () => { try { history.back(); } catch (e) { close(); } };
+    v.querySelector('.mv-body').onclick = e => { if (e.target.classList.contains('mv-body')) { try { history.back(); } catch (x) { close(); } } };
   }
   function bindBubbles(body) {
     wireVoice(body);
@@ -515,9 +537,31 @@ const ChatMod = (() => {
   async function doUpload(f, type, caption) {
     toast && toast('Uploading…');
     try {
-      const url = await vpsUpload(f, f.type, f.name);
-      await pushMsg({ type, url, mime: f.type, name: f.name, size: f.size, text: caption || '' });
+      let blob = f, mime = f.type, name = f.name;
+      if (type === 'image') { const d = await downscaleImage(f); if (d) { blob = d; mime = 'image/jpeg'; } }  // shrink before upload (saves memory + data)
+      const url = await vpsUpload(blob, mime, name);
+      await pushMsg({ type, url, mime, name, size: blob.size, text: caption || '' });
     } catch (e) { toast && toast('Upload failed — check internet'); }
+  }
+  // downscale a photo to max 1600px / JPEG — big reduction in upload size and decode memory
+  function downscaleImage(file) {
+    return new Promise(resolve => {
+      try {
+        const img = new Image(); const url = URL.createObjectURL(file);
+        img.onload = () => {
+          try {
+            const MAX = 1600; let { width: w, height: h } = img;
+            if (w <= MAX && h <= MAX && file.size < 600 * 1024) { URL.revokeObjectURL(url); return resolve(null); }
+            const s = Math.min(1, MAX / Math.max(w, h)); w = Math.round(w * s); h = Math.round(h * s);
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            c.toBlob(b => { URL.revokeObjectURL(url); resolve(b); }, 'image/jpeg', 0.82);
+          } catch (e) { URL.revokeObjectURL(url); resolve(null); }
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+        img.src = url;
+      } catch (e) { resolve(null); }
+    });
   }
   function shareLocation() {
     if (!navigator.geolocation) { toast && toast('Location not available'); return; }
@@ -625,6 +669,7 @@ const ChatMod = (() => {
     else if (act === 'chat-menu') { e.preventDefault(); hideEmoji(); chatMenu(); }
     else if (act === 'chat-clear') clearChat();
     else if (act === 'chat-delete') deleteChat();
+    else if (act === 'lrow-mute') { Sheet.close && Sheet.close(); toggleMute(a.dataset.cid); }
     else if (act === 'lrow-clear') { Sheet.close && Sheet.close(); setDoc('/chats/' + a.dataset.cid, { ['cleared_' + me.uid]: Date.now() }).then(() => renderList()); }
     else if (act === 'lrow-del') { Sheet.close && Sheet.close(); setDoc('/chats/' + a.dataset.cid, { ['cleared_' + me.uid]: Date.now(), ['hidden_' + me.uid]: true }).then(() => renderList()); }
     else if (act === 'msg-copy') { Sheet.close && Sheet.close(); copyMsg(mid); }

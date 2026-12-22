@@ -39,10 +39,13 @@ object ChatNotifier {
             var newMax = watermark
             for (c in chats) {
                 val cid = docId(c.optString("__name__", "")); if (cid.isEmpty()) continue
+                if (c.optBoolean("muted_$me", false)) continue   // user muted this chat
+                val clearedMe = c.optLong("cleared_$me", 0L)
                 val msgs = runQuery(token, "/chats/$cid", msgsQuery(watermark))
                 for (m in msgs) {
                     val at = m.optLong("at", 0L)
                     if (at > newMax) newMax = at
+                    if (at <= clearedMe) continue                 // chat cleared/deleted up to here
                     val from = m.optString("from", "")
                     if (from.isEmpty() || from == me) continue
                     if (m.optBoolean("deleted", false)) continue
