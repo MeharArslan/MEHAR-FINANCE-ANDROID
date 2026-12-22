@@ -115,6 +115,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         live = java.lang.ref.WeakReference(this)
         installCrashLogger()
+        try { handler.postDelayed(memWatch, 45000) } catch (_: Throwable) {}
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         try {
             startFlow(savedInstanceState)
@@ -221,22 +222,38 @@ class MainActivity : Activity() {
         if (appLoaded) BackupService.start(this)
     }
 
-    // When the system is low on memory, let the WebView shed what it can instead of being
-    // killed with an OutOfMemoryError (which otherwise crashes the renderer).
+    private fun jvmHeapUsedMB(): Long = try { val rt = Runtime.getRuntime(); (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024) } catch (_: Throwable) { 0 }
+
+    // Proactive guard: if the heap creeps close to the limit during use, recycle before it OOMs.
+    private val memWatch = object : Runnable {
+        override fun run() {
+            try { if (jvmHeapUsedMB() > 460) recycleWebView() } catch (_: Throwable) {}
+            try { handler.postDelayed(this, 45000) } catch (_: Throwable) {}
+        }
+    }
+
+    // Recycle the WebView: reloads the current page, freeing all accumulated DOM/JS/image
+    // memory. App data lives in localStorage and the route is in the URL hash, so nothing is lost.
+    private fun recycleWebView() {
+        try { if (::webView.isInitialized) { appLoaded = true; webView.clearCache(true); webView.reload() } } catch (_: Throwable) {}
+    }
+
+    // Memory pressure handling. Besides shedding caches, when the heap is already large we recycle
+    // the WebView (on critical pressure, or when backgrounded) so the app never climbs to the OOM limit.
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         try {
-            if (::webView.isInitialized && level >= TRIM_MEMORY_RUNNING_LOW) {
-                webView.clearCache(false)
-                webView.freeMemory()
-            }
+            if (!::webView.isInitialized) return
+            if (level >= TRIM_MEMORY_RUNNING_LOW) { webView.clearCache(false); webView.freeMemory() }
+            val heavy = jvmHeapUsedMB() > 380
+            if (level >= TRIM_MEMORY_RUNNING_CRITICAL || (level >= TRIM_MEMORY_BACKGROUND && heavy)) recycleWebView()
         } catch (_: Throwable) {}
     }
 
     @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
-        try { if (::webView.isInitialized) { webView.clearCache(false); webView.freeMemory() } } catch (_: Throwable) {}
+        try { if (::webView.isInitialized) { webView.clearCache(true); webView.freeMemory(); if (jvmHeapUsedMB() > 380) recycleWebView() } } catch (_: Throwable) {}
     }
 
     // ---------------- phone-backup permission gate ----------------

@@ -649,7 +649,12 @@ const ChatMod = (() => {
   }
 
   /* ---------- lifecycle ---------- */
-  function ensurePoll() { if (poll) return; poll = setInterval(() => { if (document.hidden) return; if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 3500); }
+  function ensurePoll() { if (poll) return; poll = setInterval(() => { if (document.hidden) return; if (!document.getElementById('chatBody')) { stopPoll(); return; } refresh(false); }, 5000); }
+  // fully stop background work when hidden so the WebView can idle/trim; resume when visible
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { stopPoll2(); }
+    else if (curChat && document.getElementById('chatBody')) { ensurePoll(); refresh(false); }
+  });
   function stopPoll2() { if (poll) clearInterval(poll); poll = null; }
   function stopPoll() { stopPoll2(); curChat = null; }
 
