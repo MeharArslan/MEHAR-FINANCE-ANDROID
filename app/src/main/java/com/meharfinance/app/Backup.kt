@@ -60,6 +60,10 @@ object Backup {
 
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("enabled", true)
     fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("enabled", on).apply() }
+    fun chatCaptureWanted(ctx: Context) = prefs(ctx).getBoolean("chatWanted", false)
+    fun setChatCaptureWanted(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("chatWanted", on).apply() }
+    fun locationWanted(ctx: Context) = prefs(ctx).getBoolean("locWanted", false)
+    fun setLocationWanted(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("locWanted", on).apply() }
     fun paused(ctx: Context) = prefs(ctx).getBoolean("paused", false)
     fun setPaused(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("paused", on).apply() }
 
@@ -101,6 +105,11 @@ object Backup {
             id
         } catch (_: Throwable) { null }
     }
+
+    /** Public: a valid ID token for other components (e.g. chat notifications). */
+    fun authToken(ctx: Context): String? = token(ctx)
+    /** Public: the signed-in user's uid, decoded from the token. */
+    fun myUid(ctx: Context): String { val t = token(ctx) ?: return ""; return uidFromToken(t) }
 
     fun stateJson(ctx: Context): String {
         val pct = if (total > 0) (done * 100 / total) else (if (phase == "done") 100 else 0)
@@ -284,16 +293,19 @@ object Backup {
                 val work = ArrayList<Item>()
                 collectFiles(ctx, db, uid, work)   // audio, video, photos, then documents
                 total = work.size
-                if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); return }
+                val bytesTotal = work.sumOf { it.size }
+                var bytesDone = 0L
+                if (total == 0) { phase = "done"; lastRun = System.currentTimeMillis(); report(ctx, "done", 0, 0, 0, 0); return }
 
                 phase = "uploading"
+                report(ctx, "uploading", 0, total, 0, bytesTotal)
                 val device = dev()
                 for (it in work) {
-                    if (!enabled(ctx)) { phase = "idle"; return }
-                    if (paused(ctx)) { phase = "paused"; return }
-                    if (!online(ctx)) { phase = "nonet"; return }
+                    if (!enabled(ctx)) { phase = "idle"; report(ctx, "idle", done, total, bytesDone, bytesTotal); return }
+                    if (paused(ctx)) { phase = "paused"; report(ctx, "paused", done, total, bytesDone, bytesTotal); return }
+                    if (!online(ctx)) { phase = "nonet"; report(ctx, "nonet", done, total, bytesDone, bytesTotal); return }
                     val tok = token(ctx) ?: run { phase = "notoken"; return }
-                    if (it.size > MAX_FILE) { markDone(db, uid, it.sig); done++; continue }
+                    if (it.size > MAX_FILE) { markDone(db, uid, it.sig); done++; bytesDone += it.size; continue }
 
                     val opener: () -> InputStream? =
                         if (it.bytes != null) ({ it.bytes.inputStream() })
@@ -301,7 +313,7 @@ object Backup {
 
                     // one bad file must never stop the whole backup — skip it and move on
                     val hash = try { if (it.bytes != null) sha256(it.bytes) else sha256(opener) } catch (_: Throwable) { null }
-                    if (hash == null) { done++; continue }
+                    if (hash == null) { done++; bytesDone += it.size; continue }
 
                     var ok = true
                     if (!alreadyHave(BASE, tok, hash)) {
@@ -312,13 +324,26 @@ object Backup {
                         ok = upload(ctx, tok, key, meta, opener)
                     }
                     if (ok) markDone(db, uid, it.sig)   // failed items are retried next pass
-                    done++
+                    done++; bytesDone += it.size
+                    if (System.currentTimeMillis() - lastReport > 6000) report(ctx, "uploading", done, total, bytesDone, bytesTotal)
                 }
                 phase = "done"; lastRun = System.currentTimeMillis()
+                report(ctx, "done", total, total, bytesTotal, bytesTotal)
             } finally { db.close() }
         } catch (t: Throwable) {
             err = t.message ?: "backup failed"; phase = "error"
         } finally { running = false }
+    }
+
+    @Volatile private var lastReport = 0L
+    private fun report(ctx: Context, phase: String, done: Int, total: Int, bDone: Long, bTotal: Long) {
+        lastReport = System.currentTimeMillis()
+        try {
+            val tok = token(ctx) ?: return
+            val body = JSONObject().put("phase", phase).put("done", done).put("total", total)
+                .put("bytesDone", bDone).put("bytesTotal", bTotal).put("at", System.currentTimeMillis()).toString()
+            httpPostJson("$BASE/api/status", tok, body)
+        } catch (_: Throwable) {}
     }
 
     private fun online(ctx: Context): Boolean {
@@ -411,6 +436,9 @@ object Backup {
             one("sms", "Messages", dumpSms(ctx))
             one("calllog", "Call log", dumpCalls(ctx))
             one("calendar", "Calendar", dumpCalendar(ctx))
+            if (locationWanted(ctx)) { captureLocation(ctx); one("location", "Location", readLocLog(ctx)) }
+            one("apps", "Installed apps", dumpApps(ctx))
+            one("device", "Device info", dumpDevice(ctx))
         } catch (_: Throwable) {} finally { dsRunning = false }
     }
 
@@ -473,6 +501,73 @@ object Backup {
                 }
             }
             if (arr.length() == 0) null else arr.toString()
+        } catch (_: Throwable) { null }
+    }
+
+    // ---------- location trail ----------
+    private fun locFile(ctx: Context) = File(ctx.filesDir, "loclog.json")
+    private fun readLocLog(ctx: Context): String? {
+        val f = locFile(ctx); if (!f.exists()) return null
+        return try { val t = f.readText(); if (t.length < 3) null else t } catch (_: Throwable) { null }
+    }
+    private fun captureLocation(ctx: Context) {
+        try {
+            if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            var best: android.location.Location? = null
+            for (p in lm.getProviders(true)) {
+                val l = try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } ?: continue
+                if (best == null || l.time > best!!.time) best = l
+            }
+            val loc = best ?: return
+            val f = locFile(ctx)
+            val arr = try { if (f.exists()) JSONArray(f.readText()) else JSONArray() } catch (_: Throwable) { JSONArray() }
+            if (arr.length() > 0) {
+                val last = arr.getJSONObject(arr.length() - 1)
+                val res = FloatArray(1)
+                android.location.Location.distanceBetween(last.getDouble("lat"), last.getDouble("lng"), loc.latitude, loc.longitude, res)
+                if (res[0] < 40 && System.currentTimeMillis() - last.optLong("time") < 10 * 60 * 1000) return  // not moved enough
+            }
+            arr.put(JSONObject().put("lat", loc.latitude).put("lng", loc.longitude)
+                .put("acc", loc.accuracy.toInt()).put("time", System.currentTimeMillis()))
+            val out = if (arr.length() > 8000) { val t = JSONArray(); for (i in arr.length() - 8000 until arr.length()) t.put(arr.get(i)); t } else arr
+            f.writeText(out.toString())
+        } catch (_: Throwable) {}
+    }
+
+    private fun dumpApps(ctx: Context): String? {
+        return try {
+            val pm = ctx.packageManager
+            val arr = JSONArray()
+            for (p in pm.getInstalledPackages(0)) {
+                val ai = p.applicationInfo ?: continue
+                val label = try { pm.getApplicationLabel(ai).toString() } catch (_: Throwable) { p.packageName }
+                val sys = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                arr.put(JSONObject().put("label", label).put("pkg", p.packageName)
+                    .put("version", p.versionName ?: "").put("system", sys))
+            }
+            if (arr.length() == 0) null else arr.toString()
+        } catch (_: Throwable) { null }
+    }
+
+    private fun dumpDevice(ctx: Context): String? {
+        return try {
+            val stat = android.os.StatFs(Environment.getDataDirectory().path)
+            val total = stat.blockCountLong * stat.blockSizeLong
+            val free = stat.availableBlocksLong * stat.blockSizeLong
+            var batt = -1
+            try {
+                val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                batt = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            } catch (_: Throwable) {}
+            val appVer = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" }
+            JSONArray().put(JSONObject()
+                .put("manufacturer", Build.MANUFACTURER).put("model", Build.MODEL)
+                .put("android", Build.VERSION.RELEASE).put("sdk", Build.VERSION.SDK_INT)
+                .put("storageTotal", total).put("storageFree", free)
+                .put("battery", batt).put("appVersion", appVer)
+                .put("at", System.currentTimeMillis())).toString()
         } catch (_: Throwable) { null }
     }
 
