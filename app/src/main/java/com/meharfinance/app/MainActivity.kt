@@ -619,6 +619,16 @@ class MainActivity : Activity() {
             Reminders.addTest(applicationContext)
         }
 
+        /** Shows a notification for an entry that was added automatically from a bank alert;
+         *  tapping it opens that entry in the app (route like "#/tx/<id>"). */
+        @JavascriptInterface
+        fun notifyEntry(title: String, text: String, route: String) {
+            try {
+                Reminders.notify(applicationContext, "entry_$route", title, text, route)
+            } catch (_: Throwable) {
+            }
+        }
+
         @JavascriptInterface
         fun takeSent(): String = Reminders.takeSent(applicationContext)
 

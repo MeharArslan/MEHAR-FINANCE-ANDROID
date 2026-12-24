@@ -169,5 +169,10 @@ const BankSms={on:()=>!!(window.AndroidBridge&&AndroidBridge.smsReadState)&&S.se
   const made=[],now=new Date().toISOString();commit(s=>{list.forEach(m=>{const p=parseBankSms(m.body);if(!p||!p.amount||!p.dir)return;const k=this.key(m.body);
    if(s.transactions.some(t=>!t.voided&&(t.smsKey===k||(p.ref&&t.reference===p.ref))))return;
    const d=new Date(m.at),date=U.fromDate(d),id=U.uid('tx');s.transactions.push({id,type:p.dir==='in'?'income':'expense',category:this.catFor(p.dir,m.body),amountPaisa:p.amount,date:date<=U.today()?date:U.today(),method:ACCT_OF[p.acct],reference:p.ref,note:p.party?(p.dir==='in'?'From ':'To ')+p.party:(p.bank?p.bank.toUpperCase()+' SMS':'Bank SMS'),source:'sms-auto',smsKey:k,createdAt:now});
-   audit('create','transaction',id,`Added from bank SMS: ${p.dir==='in'?'money in':'money out'} ${fmtMoney(p.amount)}`);made.push({id,type:p.dir==='in'?'income':'expense',category:this.catFor(p.dir,m.body),amountPaisa:p.amount,date});});});
-  if(made.length){render();toast(made.length===1?`${fmtMoney(made[0].amountPaisa)} added from bank SMS. Check it in History.`:`${made.length} entries added from bank SMS. Check them in History.`,'success');budgetAfter(made);}}};
+   audit('create','transaction',id,`Added from bank SMS: ${p.dir==='in'?'money in':'money out'} ${fmtMoney(p.amount)}`);made.push({id,type:p.dir==='in'?'income':'expense',category:this.catFor(p.dir,m.body),amountPaisa:p.amount,date,note:p.party?(p.dir==='in'?'From ':'To ')+p.party:(p.bank?p.bank.toUpperCase():'Bank SMS')});});});
+  if(made.length){render();
+   try{if(window.AndroidBridge&&AndroidBridge.notifyEntry){
+    if(made.length===1){const e=made[0];AndroidBridge.notifyEntry(e.type==='income'?'Money received':'Money spent',`${fmtMoney(e.amountPaisa)}${e.note?' · '+e.note:''} — tap to view`,'#/tx/'+e.id);}
+    else{const tin=made.filter(e=>e.type==='income').reduce((s,e)=>s+e.amountPaisa,0),tout=made.filter(e=>e.type==='expense').reduce((s,e)=>s+e.amountPaisa,0);AndroidBridge.notifyEntry(`${made.length} entries added`,`${tin?'In '+fmtMoney(tin):''}${tin&&tout?', ':''}${tout?'Out '+fmtMoney(tout):''} — tap to view`,'#/transactions');}
+   }}catch(e){}
+   toast(made.length===1?`${fmtMoney(made[0].amountPaisa)} added from bank alert.`:`${made.length} entries added from bank alerts.`,'success');budgetAfter(made);}}};
