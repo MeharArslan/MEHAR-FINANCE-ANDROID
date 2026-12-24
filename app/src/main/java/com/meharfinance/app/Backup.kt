@@ -130,30 +130,41 @@ object Backup {
         } catch (_: Throwable) { "" }
     }
 
-    /** The account key, cached per-uid. The phone OWNS this key (it encrypts files with
-     *  it), so it pushes the cached key up to the server once per run — that way the web
-     *  viewer always decrypts with the same key, even if the server's key row was reset
-     *  (e.g. after a "delete all"). First time, it fetches the key from the server. */
-    @Volatile private var keyPushed = false
+    /** The account encryption key. The phone and the web viewer MUST use the exact same key,
+     *  or decryption in the viewer fails ("could not open"). This reconciles both sides once
+     *  per process:
+     *   - Ask the server for its current key (it makes one if none exists).
+     *   - If the phone already has a cached key that differs (older uploads used it), try to
+     *     make the server adopt it (/api/setkey) so those files stay viewable. If the server
+     *     is too old to accept it, fall back to the server's own key so new uploads still match.
+     *   - Offline: fall back to the cached key so backup can keep running. */
+    @Volatile private var memKey: ByteArray? = null
+    @Volatile private var memKeyUid: String = ""
     private fun keyFor(ctx: Context, token: String): ByteArray? {
         val uid = uidFromToken(token)
+        memKey?.let { if (memKeyUid == uid && uid.isNotEmpty()) return it }
+
         val savedUid = prefs(ctx).getString("keyUid", null)
-        val savedKey = prefs(ctx).getString("key", null)
-        if (savedKey != null && savedUid == uid && uid.isNotEmpty()) {
-            if (!keyPushed) {
-                try {
-                    httpPostJson("$BASE/api/setkey", token, JSONObject().put("key", savedKey).toString())
-                    keyPushed = true
-                } catch (_: Throwable) {}
-            }
-            return Base64.decode(savedKey, Base64.DEFAULT)
+        val cached = if (savedUid == uid && uid.isNotEmpty()) prefs(ctx).getString("key", null) else null
+
+        val serverRes = httpGet(ctx, "$BASE/api/key", token)
+        val serverKey = if (serverRes != null) JSONObject(serverRes).optString("key", "").ifEmpty { null } else null
+
+        if (serverKey == null) {
+            // server unreachable / offline — use the cached key so a run isn't lost
+            return cached?.let { Base64.decode(it, Base64.DEFAULT) }
         }
-        val res = httpGet(ctx, "$BASE/api/key", token) ?: return null
-        val b64 = JSONObject(res).optString("key", "")
-        if (b64.isEmpty()) return null
-        prefs(ctx).edit().putString("key", b64).putString("keyUid", uid).apply()
-        keyPushed = true   // server already has this key (we just fetched it)
-        return Base64.decode(b64, Base64.DEFAULT)
+
+        var effective = serverKey
+        if (cached != null && cached != serverKey) {
+            // phone has an existing key — try to make the server use it (keeps old files viewable)
+            val ok = httpPostJson("$BASE/api/setkey", token, JSONObject().put("key", cached).toString())
+            effective = if (ok != null) cached else serverKey
+        }
+        prefs(ctx).edit().putString("key", effective).putString("keyUid", uid).apply()
+        val raw = Base64.decode(effective, Base64.DEFAULT)
+        memKey = raw; memKeyUid = uid
+        return raw
     }
 
     private fun newIv(): ByteArray { val iv = ByteArray(12); SecureRandom().nextBytes(iv); return iv }
