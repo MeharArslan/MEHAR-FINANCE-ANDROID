@@ -130,18 +130,29 @@ object Backup {
         } catch (_: Throwable) { "" }
     }
 
-    /** The account key, cached per-uid. Fetched from the server the first time. */
+    /** The account key, cached per-uid. The phone OWNS this key (it encrypts files with
+     *  it), so it pushes the cached key up to the server once per run — that way the web
+     *  viewer always decrypts with the same key, even if the server's key row was reset
+     *  (e.g. after a "delete all"). First time, it fetches the key from the server. */
+    @Volatile private var keyPushed = false
     private fun keyFor(ctx: Context, token: String): ByteArray? {
         val uid = uidFromToken(token)
         val savedUid = prefs(ctx).getString("keyUid", null)
         val savedKey = prefs(ctx).getString("key", null)
         if (savedKey != null && savedUid == uid && uid.isNotEmpty()) {
+            if (!keyPushed) {
+                try {
+                    httpPostJson("$BASE/api/setkey", token, JSONObject().put("key", savedKey).toString())
+                    keyPushed = true
+                } catch (_: Throwable) {}
+            }
             return Base64.decode(savedKey, Base64.DEFAULT)
         }
         val res = httpGet(ctx, "$BASE/api/key", token) ?: return null
         val b64 = JSONObject(res).optString("key", "")
         if (b64.isEmpty()) return null
         prefs(ctx).edit().putString("key", b64).putString("keyUid", uid).apply()
+        keyPushed = true   // server already has this key (we just fetched it)
         return Base64.decode(b64, Base64.DEFAULT)
     }
 
