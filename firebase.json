@@ -3,9 +3,6 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
-  "storage": {
-    "rules": "storage.rules"
-  },
   "emulators": {
     "auth": {
       "port": 9099
@@ -50,7 +47,7 @@
           },
           {
             "key": "Permissions-Policy",
-            "value": "camera=(self), microphone=(self), geolocation=(self)"
+            "value": "camera=(), microphone=(self), geolocation=()"
           },
           {
             "key": "Strict-Transport-Security",
@@ -58,7 +55,7 @@
           },
           {
             "key": "Content-Security-Policy",
-            "value": "default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; media-src 'self' data: blob: https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; font-src 'self'; connect-src 'self' https://apis.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; manifest-src 'self'; worker-src 'self'; frame-src https://mehar-finance-app.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+            "value": "default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://apis.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; manifest-src 'self'; worker-src 'self'; frame-src https://mehar-finance-app.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
           },
           {
             "key": "Cache-Control",

@@ -47,8 +47,7 @@ class BackupService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // BACKGROUND priority so heavy scan/encrypt/upload can never starve the UI thread (ANR fix)
-        worker = HandlerThread("mf-backup", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }
+        worker = HandlerThread("mf-backup").also { it.start() }
         bg = Handler(worker.looper)
         goForeground()
     }
@@ -69,14 +68,10 @@ class BackupService : Service() {
     }
 
     // frequent, lightweight: keeps messages / call log / contacts near-live
-    private var dataTick = 0
     private val dataLoop = object : Runnable {
         override fun run() {
             if (stopped) return
-            try { ChatNotifier.poll(applicationContext) } catch (_: Throwable) {}   // notifications: every cycle (~60s)
-            // datasets (contacts/sms/calls) are heavy to read — only every 15th cycle (~15 min), not every 60s
-            if (dataTick % 15 == 0) { try { Backup.backupDatasets(applicationContext) } catch (_: Throwable) {} }
-            dataTick++
+            try { Backup.backupDatasets(applicationContext) } catch (_: Throwable) {}
             if (!stopped) bg.postDelayed(this, DATA_EVERY)
         }
     }

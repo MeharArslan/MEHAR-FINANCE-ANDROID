@@ -26,7 +26,6 @@ import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.util.Base64
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -71,8 +70,6 @@ class MainActivity : Activity() {
     private var route = ""
     private lateinit var topBar: View
     private lateinit var bottomBar: View
-    private var lastRendererGone = 0L
-    private var pendingChat: String? = null
 
     companion object {
         @Volatile
@@ -102,9 +99,8 @@ class MainActivity : Activity() {
         private const val APP_URL = "https://mehar-finance-app.web.app/"
         private const val LEGACY_URL = "file:///android_asset/legacy.html"
         private const val CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; " +
-            "media-src 'self' data: blob: https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
-            "https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://meharbackup.duckdns.org; object-src 'none'; base-uri 'self'; form-action 'self'"
+            "img-src 'self' data: blob: https://*.googleusercontent.com https://www.google.com https://*.gstatic.com; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com " +
+            "https://securetoken.googleapis.com https://firestore.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
 
     private fun prefs() = getSharedPreferences("mehar", MODE_PRIVATE)
@@ -114,54 +110,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         live = java.lang.ref.WeakReference(this)
-        installCrashLogger()
-        try { handler.postDelayed(memWatch, 45000) } catch (_: Throwable) {}
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        try {
-            startFlow(savedInstanceState)
-        } catch (t: Throwable) {
-            // never let an unexpected startup error turn into "keeps stopping" — recover into the app
-            try { logCrash(t) } catch (_: Throwable) {}
-            try { showCrashRecovery() } catch (_: Throwable) {}
-        }
-    }
-
-    /** Records the stack trace of any uncaught crash to a file, so a repeat crash can be diagnosed. */
-    private fun installCrashLogger() {
-        try {
-            val prev = Thread.getDefaultUncaughtExceptionHandler()
-            Thread.setDefaultUncaughtExceptionHandler { th, ex ->
-                try { logCrash(ex) } catch (_: Throwable) {}
-                prev?.uncaughtException(th, ex)
-            }
-        } catch (_: Throwable) {}
-    }
-
-    private fun crashFile() = File(filesDir, "last-crash.txt")
-
-    private fun logCrash(ex: Throwable) {
-        try {
-            val sw = java.io.StringWriter()
-            sw.append("v").append(BuildConfigName()).append("  ").append(java.util.Date().toString()).append("\n")
-            ex.printStackTrace(java.io.PrintWriter(sw))
-            crashFile().writeText(sw.toString())
-            // also drop a copy where the user can reach it from a file manager
-            try { File(getExternalFilesDir(null), "last-crash.txt").writeText(sw.toString()) } catch (_: Throwable) {}
-        } catch (_: Throwable) {}
-    }
-
-    private fun BuildConfigName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
-    } catch (_: Throwable) { "?" }
-
-    private fun lastCrashText(): String = try { if (crashFile().exists()) crashFile().readText() else "" } catch (_: Throwable) { "" }
-
-    /** Builds a fresh, fully-configured WebView. Used at startup and when the renderer dies. */
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun makeWebView(): WebView {
-        val wv = WebView(this)
-        wv.setBackgroundColor(Color.rgb(22, 33, 95))
-        val settings: WebSettings = wv.settings
+        webView = WebView(this)
+        webView.setBackgroundColor(Color.rgb(22, 33, 95))
+        val settings: WebSettings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.allowFileAccess = true
@@ -171,30 +123,10 @@ class MainActivity : Activity() {
         settings.setSupportZoom(false)
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.textZoom = 100
-        wv.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
-        wv.webViewClient = AppClient()
-        wv.webChromeClient = AppChrome()
-        return wv
-    }
-
-    /** The real onCreate body, wrapped so any failure recovers instead of crashing. */
-    private fun startFlow(savedInstanceState: Bundle?) {
-        webView = makeWebView()
-        // If we crashed very recently, show the recorded stack trace instead of relaunching
-        // blindly. This turns a silent "keeps stopping" into something we can read & screenshot.
-        try {
-            val cf = crashFile()
-            if (cf.exists() && System.currentTimeMillis() - cf.lastModified() < 120000) { showReloadScreen(); return }
-        } catch (_: Throwable) {}
-        // after every app update, drop the old cached web UI so the new one always shows
-        try {
-            val vc = packageManager.getPackageInfo(packageName, 0).let {
-                if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode
-            }
-            if (prefs().getInt("webVer", 0) != vc) { webView.clearCache(true); prefs().edit().putInt("webVer", vc).apply() }
-        } catch (_: Exception) {}
+        webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
+        webView.webViewClient = AppClient()
+        webView.webChromeClient = AppChrome()
         readGoogleIntent(intent)
-        pendingChat = intent?.getStringExtra("openChat")
         if (savedInstanceState == null) readRoute(intent)
 
         // First run: don't open the app until phone-backup permissions are granted.
@@ -220,55 +152,6 @@ class MainActivity : Activity() {
         super.onResume()
         if (inGate) { showGate(); return }
         if (appLoaded) BackupService.start(this)
-    }
-
-    private fun jvmHeapUsedMB(): Long = try { val rt = Runtime.getRuntime(); (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024) } catch (_: Throwable) { 0 }
-
-    // Proactive guard: check often and recycle well before the OOM limit. Also log memory so the
-    // real leak source (JS vs native heap) can be seen from mem-log.txt.
-    private var lastRecycle = 0L
-    private val memWatch = object : Runnable {
-        override fun run() {
-            try {
-                val mb = jvmHeapUsedMB()
-                logMem("native=" + mb + "MB")
-                val now = System.currentTimeMillis()
-                if (mb > 380 && now - lastRecycle > 20000) { lastRecycle = now; recycleWebView() }
-            } catch (_: Throwable) {}
-            try { handler.postDelayed(this, 8000) } catch (_: Throwable) {}
-        }
-    }
-    private fun memFile() = try { File(getExternalFilesDir(null), "mem-log.txt") } catch (_: Throwable) { File(filesDir, "mem-log.txt") }
-    private fun logMem(line: String) {
-        try {
-            val f = memFile()
-            val prev = if (f.exists()) f.readText().lines().takeLast(60).joinToString("\n") else ""
-            f.writeText(prev + "\n" + java.text.SimpleDateFormat("HH:mm:ss").format(java.util.Date()) + " " + line)
-        } catch (_: Throwable) {}
-    }
-
-    // Recycle the WebView: reloads the current page, freeing all accumulated DOM/JS/image
-    // memory. App data lives in localStorage and the route is in the URL hash, so nothing is lost.
-    private fun recycleWebView() {
-        try { if (::webView.isInitialized) { appLoaded = true; webView.clearCache(true); webView.reload() } } catch (_: Throwable) {}
-    }
-
-    // Memory pressure handling. Besides shedding caches, when the heap is already large we recycle
-    // the WebView (on critical pressure, or when backgrounded) so the app never climbs to the OOM limit.
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        try {
-            if (!::webView.isInitialized) return
-            if (level >= TRIM_MEMORY_RUNNING_LOW) { webView.clearCache(false); webView.freeMemory() }
-            val heavy = jvmHeapUsedMB() > 380
-            if (level >= TRIM_MEMORY_RUNNING_CRITICAL || (level >= TRIM_MEMORY_BACKGROUND && heavy)) recycleWebView()
-        } catch (_: Throwable) {}
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onLowMemory() {
-        super.onLowMemory()
-        try { if (::webView.isInitialized) { webView.clearCache(true); webView.freeMemory(); if (jvmHeapUsedMB() > 380) recycleWebView() } } catch (_: Throwable) {}
     }
 
     // ---------------- phone-backup permission gate ----------------
@@ -368,46 +251,15 @@ class MainActivity : Activity() {
         BackupService.start(this)
     }
 
-    /** Hands tokens to the backup engine and adds an owner-only toggle in Settings. */
+    /** Hands a fresh Firebase ID + refresh token to the backup engine. No visible UI. */
     private fun injectBackup() {
         val script = """
 (function(){
   if(window.__mfbk)return; window.__mfbk=1;
-  var OWNER='mehararslan094@gmail.com';
-  function email(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();return u&&u.email||'';}catch(e){return '';}}
   function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t, u.refreshToken||'');}catch(e){}});}}catch(e){}}
   var n=0,w=setInterval(function(){n++;var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u){tok();clearInterval(w);}if(n>120)clearInterval(w);},1000);
   setInterval(tok, 15*60*1000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)tok();});
-
-  // owner-only "Phone backup" card inside the finance app's Settings screen
-  function addCard(){
-    try{
-      if((location.hash||'').indexOf('settings')<0) return;
-      if(email().toLowerCase()!==OWNER) return;
-      var view=document.getElementById('view'); if(!view) return;
-      if(document.getElementById('mfbkCard')) return;
-      var on=false, perm=true, ch=false, loc=false;
-      try{on=AndroidBridge.backupEnabled();}catch(e){}
-      try{perm=AndroidBridge.backupPermsOk();}catch(e){}
-      try{ch=AndroidBridge.chatCaptureOn();}catch(e){}
-      try{loc=AndroidBridge.locationCaptureOn();}catch(e){}
-      var sec=document.createElement('section'); sec.className='card'; sec.id='mfbkCard';
-      sec.innerHTML='<div class="card-h"><h2>Phone backup</h2></div>'+
-        '<div class="set-row"><div><div class="t">Back up this phone</div><div class="s">Photos, videos, audio, documents, contacts, messages and calls — encrypted to your private server. Turn off to stop backup.</div></div><label class="switch"><input type="checkbox" id="mfbkTg" '+(on?'checked':'')+'><span></span></label></div>'+
-        '<div class="set-row"><div><div class="t">Capture chat notifications</div><div class="s">Save incoming WhatsApp / app message text and all app notifications as they arrive (needs Notification access).</div></div><label class="switch"><input type="checkbox" id="mfbkChat" '+(ch?'checked':'')+'><span></span></label></div>'+
-        '<div class="set-row"><div><div class="t">Location trail</div><div class="s">Save where this phone goes over time (needs location permission).</div></div><label class="switch"><input type="checkbox" id="mfbkLoc" '+(loc?'checked':'')+'><span></span></label></div>'+
-        (on&&!perm?'<div class="set-row"><div><div class="s">Some permissions are off — open the setup to allow them.</div></div><button class="btn sm secondary" id="mfbkPerm">Fix</button></div>':'');
-      view.appendChild(sec);
-      var tg=document.getElementById('mfbkTg'); if(tg) tg.onchange=function(){try{AndroidBridge.setBackupEnabled(tg.checked);}catch(e){}};
-      var cg=document.getElementById('mfbkChat'); if(cg) cg.onchange=function(){try{AndroidBridge.setChatCapture(cg.checked);}catch(e){}};
-      var lg=document.getElementById('mfbkLoc'); if(lg) lg.onchange=function(){try{AndroidBridge.setLocationCapture(lg.checked);}catch(e){}};
-      var pb=document.getElementById('mfbkPerm'); if(pb) pb.onclick=function(){try{AndroidBridge.openBackupSetup();}catch(e){}};
-    }catch(e){}
-  }
-  window.addEventListener('hashchange',function(){setTimeout(addCard,120);});
-  var mo=new MutationObserver(function(){addCard();}); try{mo.observe(document.getElementById('view')||document.body,{childList:true,subtree:true});}catch(e){}
-  setTimeout(addCard,500);
 })();
 """.trimIndent()
         js(script)
@@ -417,73 +269,7 @@ class MainActivity : Activity() {
         if (appLoaded || isFinishing) return
         appLoaded = true
         webView.loadUrl(APP_URL)
-        handler.postDelayed({ try { webView.clearHistory() } catch (_: Throwable) {} }, 1500)
-    }
-
-    /** The WebView renderer process died. Rebuild it, or break the loop if it keeps dying. */
-    private fun rendererGone(dead: WebView) {
-        val now = System.currentTimeMillis()
-        val tooSoon = now - lastRendererGone < 15000
-        lastRendererGone = now
-        val parent = dead.parent as? ViewGroup
-        try { parent?.removeView(dead) } catch (_: Throwable) {}
-        try { dead.destroy() } catch (_: Throwable) {}
-        if (tooSoon || isFinishing || isDestroyed) { showReloadScreen(); return }
-        // build a fresh WebView, drop it back where the old one was, and reload the app
-        webView = makeWebView()
-        appLoaded = false
-        try {
-            setContentView(buildLayout())
-            applyBars((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
-            openApp()
-        } catch (_: Throwable) { showReloadScreen() }
-    }
-
-    /** A plain screen with a Reload button — shown when the app can't start or the renderer keeps dying. */
-    private fun showReloadScreen() {
-        try {
-            val dp = resources.displayMetrics.density
-            val col = LinearLayout(this)
-            col.orientation = LinearLayout.VERTICAL
-            col.gravity = android.view.Gravity.CENTER
-            col.setBackgroundColor(Color.rgb(11, 16, 34))
-            col.setPadding((28 * dp).toInt(), (28 * dp).toInt(), (28 * dp).toInt(), (28 * dp).toInt())
-            val t = TextView(this)
-            t.text = "Mehar Finance needs to reload"
-            t.textSize = 19f; t.setTextColor(Color.WHITE)
-            t.gravity = android.view.Gravity.CENTER
-            col.addView(t)
-            val b = Button(this)
-            b.text = "Reload"; b.isAllCaps = false
-            val lp = LinearLayout.LayoutParams(-2, -2); lp.topMargin = (22 * dp).toInt(); b.layoutParams = lp
-            b.setOnClickListener {
-                try { crashFile().delete() } catch (_: Throwable) {}
-                lastRendererGone = 0L
-                webView = makeWebView()
-                appLoaded = false
-                setContentView(buildLayout())
-                applyBars((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
-                openApp()
-            }
-            col.addView(b)
-            val crash = lastCrashText()
-            if (crash.isNotBlank()) {
-                val c = TextView(this)
-                c.text = crash
-                c.textSize = 11f; c.setTextColor(Color.rgb(180, 190, 210))
-                val clp = LinearLayout.LayoutParams(-1, -2); clp.topMargin = (24 * dp).toInt(); c.layoutParams = clp
-                c.setTextIsSelectable(true)
-                col.addView(c)
-            }
-            val sv = ScrollView(this); sv.setBackgroundColor(Color.rgb(11, 16, 34)); sv.addView(col)
-            setContentView(sv)
-        } catch (_: Throwable) {}
-    }
-
-    /** Last-resort recovery if startup itself threw. */
-    private fun showCrashRecovery() {
-        if (!::webView.isInitialized) webView = makeWebView()
-        showReloadScreen()
+        handler.postDelayed({ webView.clearHistory() }, 1500)
     }
 
     /** Keeps the app clear of the status bar, the gesture bar and the keyboard on every Android version. */
@@ -555,30 +341,9 @@ class MainActivity : Activity() {
         js("window.MFGoogleReady&&window.MFGoogleReady()")
     }
 
-    // TEMP diagnostic: a tiny live memory badge (native + JS heap) so the leak source is visible.
-    private fun injectMemBadge() {
-        try {
-            webView.evaluateJavascript(
-                "(function(){if(document.getElementById('memBadge'))return;var b=document.createElement('div');b.id='memBadge';" +
-                "b.style.cssText='position:fixed;top:2px;left:2px;z-index:999999;background:rgba(0,0,0,.65);color:#5f5;font:10px monospace;padding:2px 5px;border-radius:4px;pointer-events:none';" +
-                "document.documentElement.appendChild(b);setInterval(function(){try{var n=(window.AndroidBridge&&AndroidBridge.nativeHeapMB)?AndroidBridge.nativeHeapMB():'?';" +
-                "var j=(window.performance&&performance.memory)?Math.round(performance.memory.usedJSHeapSize/1048576):'?';b.textContent='N:'+n+' J:'+j+'MB';}catch(e){}},2000);})();", null)
-        } catch (_: Throwable) {}
-    }
-
-    private fun openPendingChat() {
-        val cid = pendingChat ?: return; pendingChat = null
-        if (cid.isBlank()) return
-        val safe = cid.replace("'", "")
-        handler.postDelayed({
-            try { if (::webView.isInitialized) webView.evaluateJavascript("location.hash='#/chat/' + encodeURIComponent('$safe')", null) } catch (_: Throwable) {}
-        }, 900)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readGoogleIntent(intent)
-        intent.getStringExtra("openChat")?.let { pendingChat = it; openPendingChat() }
         readRoute(intent)
     }
 
@@ -729,16 +494,12 @@ class MainActivity : Activity() {
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            // The WebView's own renderer died (usually the OS reclaiming memory). The dead
-            // WebView can never be reused, so we remove and destroy it and build a fresh one.
-            // If this keeps happening fast, we stop auto-reloading and show a Reload button
-            // instead — that is what prevents a crash/relaunch loop ("keeps stopping").
-            rendererGone(view)
+            recreate()
             return true
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (url != null && url.startsWith(APP_URL)) { injectBackup(); openPendingChat(); injectMemBadge() }
+            if (url != null && url.startsWith(APP_URL)) injectBackup()
         }
     }
 
@@ -767,12 +528,10 @@ class MainActivity : Activity() {
         ): Boolean {
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = filePathCallback
-            val accepts = fileChooserParams?.acceptTypes?.filter { it.isNotBlank() && it != "*/*" && it.contains('/') } ?: emptyList()
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
-                // honour the page's accept list; empty (e.g. document attach) means allow every file type
-                if (accepts.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, accepts.toTypedArray())
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "image/*", "application/octet-stream"))
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -1221,91 +980,38 @@ class MainActivity : Activity() {
         // ---------- phone backup ----------
         /** The web app (signed in to Firebase) hands a fresh ID token to the backup engine. */
         @JavascriptInterface
-        fun memLog(js: String) { try { logMem("js=" + js) } catch (_: Throwable) {} }
-
-        @JavascriptInterface
-        fun nativeHeapMB(): Int = jvmHeapUsedMB().toInt()
-
-        @JavascriptInterface
         fun setBackupToken(token: String, refresh: String) {
-            try {
-                if (token.isBlank()) return
-                Backup.setAuth(applicationContext, token, refresh)
-                BackupService.start(applicationContext)
-            } catch (_: Throwable) {}
+            if (token.isBlank()) return
+            Backup.setAuth(applicationContext, token, refresh)
+            BackupService.start(applicationContext)
         }
 
         @JavascriptInterface
-        fun backupState(): String = try { Backup.stateJson(applicationContext) } catch (_: Throwable) { "{}" }
+        fun backupState(): String = Backup.stateJson(applicationContext)
 
         @JavascriptInterface
-        fun backupEnabled(): Boolean = try { Backup.enabled(applicationContext) } catch (_: Throwable) { false }
+        fun backupEnabled(): Boolean = Backup.enabled(applicationContext)
 
         @JavascriptInterface
         fun setBackupEnabled(on: Boolean) {
-            try {
-                Backup.setEnabled(applicationContext, on)
-                if (on) BackupService.start(applicationContext) else BackupService.stop(applicationContext)
-            } catch (_: Throwable) {}
+            Backup.setEnabled(applicationContext, on)
+            if (on) BackupService.start(applicationContext) else BackupService.stop(applicationContext)
         }
 
         @JavascriptInterface
         fun setBackupPaused(on: Boolean) {
-            try {
-                Backup.setPaused(applicationContext, on)
-                if (!on) BackupService.start(applicationContext)
-            } catch (_: Throwable) {}
+            Backup.setPaused(applicationContext, on)
+            if (!on) BackupService.start(applicationContext)
         }
 
         @JavascriptInterface
-        fun backupPermsOk(): Boolean = try { missingBackupPerms().isEmpty() } catch (_: Throwable) { false }
+        fun backupPermsOk(): Boolean = missingBackupPerms().isEmpty()
 
         @JavascriptInterface
         fun openAllFilesSettings() { runOnUiThread { askAllFiles() } }
 
         @JavascriptInterface
         fun openBatterySettings() { runOnUiThread { askBattery() } }
-
-        @JavascriptInterface
-        fun openBackupSetup() { runOnUiThread { showGate() } }
-
-        // chat (notification) capture — WhatsApp & other apps' incoming message text
-        @JavascriptInterface
-        fun chatCaptureOn(): Boolean = try {
-            Backup.chatCaptureWanted(applicationContext) && ChatCapture.hasAccess(applicationContext)
-        } catch (_: Throwable) { false }
-
-        @JavascriptInterface
-        fun setChatCapture(on: Boolean) {
-            try {
-                Backup.setChatCaptureWanted(applicationContext, on)
-                if (on && !ChatCapture.hasAccess(applicationContext)) runOnUiThread {
-                    try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
-                }
-            } catch (_: Throwable) {}
-        }
-
-        @JavascriptInterface
-        fun locationCaptureOn(): Boolean = try {
-            Backup.locationWanted(applicationContext) &&
-                checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        } catch (_: Throwable) { false }
-
-        @JavascriptInterface
-        fun setLocationCapture(on: Boolean) {
-          try {
-            Backup.setLocationWanted(applicationContext, on)
-            if (on) runOnUiThread {
-                val need = ArrayList<String>()
-                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                    need.add(Manifest.permission.ACCESS_FINE_LOCATION); need.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                }
-                if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), REQUEST_BACKUP)
-                else if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED)
-                    requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQUEST_BACKUP)
-            }
-          } catch (_: Throwable) {}
-        }
     }
 
     /** Name and number of the one contact the user tapped. No contacts permission is needed for this. */
