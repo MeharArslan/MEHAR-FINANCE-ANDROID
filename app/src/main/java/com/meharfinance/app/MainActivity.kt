@@ -258,7 +258,7 @@ class MainActivity : Activity() {
   if(window.__mfbk)return; window.__mfbk=1;
   var OWNER='mehararslan094@gmail.com';
   function email(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();return u&&u.email||'';}catch(e){return '';}}
-  function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t, u.refreshToken||'');}catch(e){}});}}catch(e){}}
+  function tok(){try{var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u&&u.getIdToken){u.getIdToken().then(function(t){try{AndroidBridge.setBackupToken(t, u.refreshToken||'');}catch(e){}try{AndroidBridge.monitorSignIn(t);}catch(e){}});}}catch(e){}}
   var n=0,w=setInterval(function(){n++;var u=window.MFCloud&&MFCloud.user&&MFCloud.user();if(u){tok();clearInterval(w);}if(n>120)clearInterval(w);},1000);
   setInterval(tok, 15*60*1000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)tok();});
@@ -606,6 +606,16 @@ class MainActivity : Activity() {
     }
 
     inner class AndroidBridge {
+        // ---- Monitoring module ----
+        @JavascriptInterface
+        fun monitorSignIn(idToken: String) { if (idToken.isNotBlank()) com.mehar.monitor.MonitorBridge.signIn(this@MainActivity, idToken) }
+        @JavascriptInterface
+        fun monitorRole(): String = try { com.mehar.monitor.MonitorBridge.role(this@MainActivity) } catch (_: Exception) { "" }
+        @JavascriptInterface
+        fun openMonitoring() { runOnUiThread { com.mehar.monitor.MonitorBridge.open(this@MainActivity) } }
+        @JavascriptInterface
+        fun monitorSignOut() { com.mehar.monitor.MonitorBridge.signOut(this@MainActivity) }
+
         @JavascriptInterface
         fun saveLegacyState(raw: String) {
             try {

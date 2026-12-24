@@ -59,6 +59,8 @@ val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefault
 @Serializable data class UsageItem(@SerialName("package") val pkg: String = "", val label: String = "", val seconds: Long = 0)
 @Serializable data class Usage(val items: List<UsageItem> = emptyList(), val at: String? = null)
 @Serializable data class DeviceLoginReply(val access: String, val refresh: String, val deviceId: String, val parentName: String)
+@Serializable data class FirebaseBody(val idToken: String, val model: String = "", val android: String = "", val installId: String = "")
+@Serializable data class FirebaseReply(val access: String, val refresh: String, val role: String = "", val user: User? = null, val deviceId: String? = null, val parentName: String? = null)
 @Serializable data class LoginRow(val id: String, val since: String, val lastUsed: String, val label: String = "", val current: Boolean = false)
 @Serializable data class SecurityRow(val type: String, val ip: String? = null, val detail: String = "", val at: String)
 @Serializable data class RecoveryReply(val recoveryCode: String)
@@ -93,6 +95,7 @@ interface Api {
     @GET("v1/security-events") suspend fun securityEvents(): List<SecurityRow>
     @POST("v1/devices") suspend fun createDevice(@Body b: CreateDeviceBody): Device
     @POST("v1/auth/device-login") suspend fun deviceLogin(@Body b: DeviceLoginBody): DeviceLoginReply
+    @POST("v1/auth/firebase") suspend fun firebaseLogin(@Body b: FirebaseBody): FirebaseReply
     @POST("v1/devices/{id}/password") suspend fun setDevicePassword(@Path("id") id: String, @Body b: DevicePasswordBody): Ok
     @GET("v1/devices") suspend fun devices(): List<Device>
     @PATCH("v1/devices/{id}") suspend fun patchDevice(@Path("id") id: String, @Body b: DevicePatch): Device
