@@ -46,7 +46,12 @@ class App : Application(), androidx.work.Configuration.Provider {
         super.onCreate()
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try { val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw)); filesDir.resolve("last_crash.txt").writeText("${java.util.Date()}\nrole=${store.role.value} v1\n\n$sw") } catch (_: Throwable) {}
+            try {
+                val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
+                val role = try { if (::store.isInitialized) store.role.value.toString() else "n/a" } catch (_: Throwable) { "n/a" }
+                val proc = try { if (inMonitorProcess()) "mon" else "main" } catch (_: Throwable) { "?" }
+                filesDir.resolve("last_crash.txt").writeText("${java.util.Date()}\nproc=$proc role=$role v1\n\n$sw")
+            } catch (_: Throwable) {}
             prev?.uncaughtException(t, e)
         }
         // Monitoring runs in its own process (:mon) so its memory never competes with the finance WebView/backup.
