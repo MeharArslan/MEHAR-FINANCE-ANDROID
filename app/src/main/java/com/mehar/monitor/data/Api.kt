@@ -168,6 +168,6 @@ catch (e: HttpException) {
 }
 catch (e: NoServer) { Result.failure(Problem("no_server", e.message!!)) }
 catch (e: IOException) { Result.failure(Problem("network", "Cannot reach the server. Check the internet connection.")) }
-catch (e: Exception) { Result.failure(Problem("unknown", "Unexpected answer from the server.")) }
+catch (e: Exception) { Result.failure(Problem("unknown", "Server answer: ${e.javaClass.simpleName}: ${e.message?.take(300)}")) }
 
 fun millis(iso: String?): Long = try { Instant.parse(iso).toEpochMilli() } catch (_: Exception) { 0 }
