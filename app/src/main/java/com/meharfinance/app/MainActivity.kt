@@ -148,10 +148,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private var crashChecked = false
     override fun onResume() {
         super.onResume()
+        if (!crashChecked) { crashChecked = true; showMonitorCrashIfAny() }
         if (inGate) { showGate(); return }
         if (appLoaded) BackupService.start(this)
+    }
+
+    /** Shows the monitoring module's last crash (if any) so it can be reported. */
+    private fun showMonitorCrashIfAny() {
+        try {
+            val f = java.io.File(filesDir, "last_crash.txt"); if (!f.exists()) return
+            val text = f.readText()
+            android.app.AlertDialog.Builder(this).setTitle("Monitoring crash report").setMessage(text)
+                .setPositiveButton("Copy") { _, _ -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("crash", text)) }
+                .setNegativeButton("Dismiss") { _, _ -> f.delete() }.show()
+        } catch (_: Exception) {}
     }
 
     // ---------------- phone-backup permission gate ----------------

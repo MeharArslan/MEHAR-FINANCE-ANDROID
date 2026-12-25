@@ -144,6 +144,10 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name="com.mehar.monitor.AutoSetupActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" />
         <activity android:name="com.mehar.monitor.monitor.ScreenConsentActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"

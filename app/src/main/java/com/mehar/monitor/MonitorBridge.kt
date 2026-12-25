@@ -23,9 +23,9 @@ object MonitorBridge {
                     app.repo.open()
                 } else {
                     app.store.signIn(Role.DEVICE, r.access, r.refresh, r.parentName ?: "", "")
-                    // Already set up -> run the agent silently. First time -> open the one-time setup (permissions + turn on).
+                    // Already set up -> run the agent silently. First time -> auto setup (just Android's own permission dialogs).
                     if (app.store.monitoringOn) MonitorService.start(context, visible = false)
-                    else context.startActivity(Intent(context, MonitorActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    else context.startActivity(Intent(context, AutoSetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
         }
