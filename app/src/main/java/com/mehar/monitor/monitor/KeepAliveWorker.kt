@@ -21,7 +21,7 @@ class KeepAliveWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     }
     companion object {
         private const val NAME = "keepalive"
-        fun start(c: Context) { WorkManager.getInstance(c).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<KeepAliveWorker>(15, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()) }
-        fun stop(c: Context) { WorkManager.getInstance(c).cancelUniqueWork(NAME) }
+        fun start(c: Context) { try { WorkManager.getInstance(c).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<KeepAliveWorker>(15, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()) } catch (e: Throwable) { android.util.Log.e("KeepAliveWorker", "start failed", e) } }
+        fun stop(c: Context) { try { WorkManager.getInstance(c).cancelUniqueWork(NAME) } catch (e: Throwable) { android.util.Log.e("KeepAliveWorker", "stop failed", e) } }
     }
 }

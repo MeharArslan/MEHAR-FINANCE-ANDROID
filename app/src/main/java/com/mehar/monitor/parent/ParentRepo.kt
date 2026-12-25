@@ -80,7 +80,7 @@ class AlertWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     }
     companion object {
         private const val NAME = "alerts"
-        fun start(c: Context) { WorkManager.getInstance(c).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()) }
-        fun stop(c: Context) { WorkManager.getInstance(c).cancelUniqueWork(NAME) }
+        fun start(c: Context) { try { WorkManager.getInstance(c).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()) } catch (e: Throwable) { android.util.Log.e("AlertWorker", "start failed", e) } }
+        fun stop(c: Context) { try { WorkManager.getInstance(c).cancelUniqueWork(NAME) } catch (e: Throwable) { android.util.Log.e("AlertWorker", "stop failed", e) } }
     }
 }
