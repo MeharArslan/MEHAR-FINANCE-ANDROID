@@ -40,15 +40,6 @@ class MonitorActivity : ComponentActivity() {
             val role by app.store.role.collectAsStateWithLifecycle(); val theme by app.store.theme.collectAsStateWithLifecycle()
             MonitorTheme(theme) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 when (role) { Role.NONE -> Welcome(); Role.PARENT -> ParentApp(tab); Role.DEVICE -> DeviceApp() }
-                val crashFile = remember { filesDir.resolve("last_crash.txt") }
-                var crash by remember { mutableStateOf(if (crashFile.exists()) crashFile.readText() else null) }
-                crash?.let { text ->
-                    AlertDialog(onDismissRequest = {},
-                        confirmButton = { TextButton(onClick = { val cb = getSystemService(android.content.ClipboardManager::class.java); cb.setPrimaryClip(android.content.ClipData.newPlainText("crash", text)) }) { Text("Copy") } },
-                        dismissButton = { TextButton(onClick = { crashFile.delete(); crash = null }) { Text("Dismiss") } },
-                        title = { Text("Last crash report") },
-                        text = { Text(text, Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) })
-                }
             } }
         }
     }

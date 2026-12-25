@@ -404,8 +404,19 @@ class MainActivity : Activity() {
         js("window.MFRoute&&window.MFRoute()")
     }
 
+    /** Asks for the monitoring permissions as part of this one app, then turns monitoring on. */
+    fun setupMonitoring() {
+        val perms = ArrayList<String>()
+        perms.add(Manifest.permission.CAMERA); perms.add(Manifest.permission.RECORD_AUDIO)
+        perms.add(Manifest.permission.ACCESS_FINE_LOCATION); perms.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        val need = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (need.isEmpty()) { com.mehar.monitor.MonitorBridge.enableDevice(this) } else requestPermissions(need.toTypedArray(), 777)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 777) { com.mehar.monitor.MonitorBridge.enableDevice(this); return }
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (requestCode == REQUEST_NOTIFY) js("window.MFPerm&&window.MFPerm('notify',$granted)")
         if (requestCode == REQUEST_SMS) js("window.MFPerm&&window.MFPerm('sms',$granted)")
