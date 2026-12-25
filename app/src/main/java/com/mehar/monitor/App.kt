@@ -22,7 +22,11 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** Everything the app shares. Built once, by hand: small enough not to need a DI library. */
-class App : Application() {
+class App : Application(), androidx.work.Configuration.Provider {
+    // WorkManager must initialize on-demand in the :mon process (the default initializer only runs in the main process).
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().setMinimumLoggingLevel(android.util.Log.ERROR).build()
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     lateinit var store: Store; private set
     lateinit var db: MonitorDb; private set
