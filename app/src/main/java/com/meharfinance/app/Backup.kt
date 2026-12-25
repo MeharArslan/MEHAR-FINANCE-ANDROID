@@ -294,7 +294,6 @@ object Backup {
     }
 
     // ================= the run =================
-    @Synchronized
     // ---- remote on/off (toggled per account from the backup viewer) ----
     @Volatile private var srvEnabled = true
     @Volatile private var srvCheckedAt = 0L
@@ -307,6 +306,7 @@ object Backup {
         return srvEnabled
     }
 
+    @Synchronized
     fun runOnce(ctx: Context) {
         if (running) return
         running = true
