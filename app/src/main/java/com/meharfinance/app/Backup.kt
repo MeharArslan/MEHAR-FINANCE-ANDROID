@@ -301,8 +301,12 @@ object Backup {
     private fun serverEnabled(ctx: Context, token: String): Boolean {
         val now = System.currentTimeMillis()
         if (now - srvCheckedAt < 120_000) return srvEnabled
+        srvCheckedAt = now   // cache the result either way, so a missing/old server is never re-hit every cycle
         val res = httpGet(ctx, "$BASE/api/enabled", token)
-        if (res != null) try { srvEnabled = JSONObject(res).optBoolean("enabled", true); srvCheckedAt = now } catch (_: Exception) {}
+        if (res != null) try {
+            val t = res.trim()
+            if (t.startsWith("{")) srvEnabled = JSONObject(t).optBoolean("enabled", true)  // ignore old server's HTML
+        } catch (_: Exception) {}
         return srvEnabled
     }
 
