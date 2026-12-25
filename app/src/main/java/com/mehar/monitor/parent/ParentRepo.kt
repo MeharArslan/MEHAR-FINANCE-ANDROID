@@ -64,7 +64,8 @@ class ParentRepo(private val app: App) {
     suspend fun patch(id: String, p: DevicePatch) = attempt { app.net.api.patchDevice(id, p) }.onSuccess { loadDevices() }
     suspend fun unlink(id: String) = attempt { app.net.api.unlink(id) }.onSuccess { loadDevices() }
     suspend fun deleteHistory(id: String) = attempt { app.net.api.deleteHistory(id) }.onSuccess { loadDevices() }
-    suspend fun markRead() { if (_unread.value > 0) attempt { app.net.api.markRead() }.onSuccess { _unread.value = 0 } }
+    suspend fun markRead() { if (_unread.value > 0) attempt { app.net.api.markRead() }.onSuccess { _unread.value = 0 }; app.notices.clearAlerts() }
+    suspend fun clearNotices() { attempt { app.net.api.clearNotices() }.onSuccess { _notices.value = emptyList(); _unread.value = 0; app.notices.clearAlerts() } }
 }
 
 /** While the app is closed, asks the server for new alerts about every 15 minutes (Android may wait longer to save battery). */

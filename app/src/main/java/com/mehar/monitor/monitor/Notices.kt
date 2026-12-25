@@ -48,6 +48,8 @@ class Notices(private val c: Context) {
 
     val enabled get() = NotificationManagerCompat.from(c).areNotificationsEnabled()
     fun clearAll() = nm.cancelAll()
+    /** Cancels posted alert notifications (so the launcher badge clears) without touching the foreground notice. */
+    fun clearAlerts() { try { nm.activeNotifications.forEach { sb -> if (sb.notification.channelId in setOf(SESSIONS, PRESENCE, BATTERY, SECURITY)) nm.cancel(sb.id) } } catch (_: Exception) {} }
     private fun show(id: Int, n: Notification) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         nm.notify(id, n)

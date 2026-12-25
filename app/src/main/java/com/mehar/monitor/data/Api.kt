@@ -110,6 +110,7 @@ interface Api {
     @GET("v1/activity") suspend fun activity(@Query("deviceId") deviceId: String?, @Query("type") type: String?, @Query("from") from: String?, @Query("to") to: String?, @Query("before") before: Long?): List<Happening>
     @GET("v1/notifications") suspend fun notices(@Query("after") after: Long? = null): NoticePage
     @POST("v1/notifications/read") suspend fun markRead(): Ok
+    @DELETE("v1/notifications") suspend fun clearNotices(): Ok
     @DELETE("v1/activity") suspend fun clearActivity(): Ok
     @GET("v1/sessions") suspend fun sessions(@Query("deviceId") deviceId: String?, @Query("kind") kind: String?): List<PastSession>
     @POST("v1/media") suspend fun addMedia(@Body b: MediaBody): IdReply

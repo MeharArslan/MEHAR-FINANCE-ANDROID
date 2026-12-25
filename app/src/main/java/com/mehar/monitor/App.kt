@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 /** Everything the app shares. Built once, by hand: small enough not to need a DI library. */
 class App : Application() {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     lateinit var store: Store; private set
     lateinit var db: MonitorDb; private set
     lateinit var net: Net; private set

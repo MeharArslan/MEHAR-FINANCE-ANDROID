@@ -85,12 +85,13 @@ private fun iconOf(t: String) = when { t.startsWith("camera") -> Icons.Rounded.V
 }
 
 @Composable fun AlertsScreen() {
-    val app = LocalContext.current.app; val list by app.repo.notices.collectAsStateWithLifecycle(); val loaded by app.repo.loaded.collectAsStateWithLifecycle()
+    val app = LocalContext.current.app; val scope = rememberCoroutineScope(); val list by app.repo.notices.collectAsStateWithLifecycle(); val loaded by app.repo.loaded.collectAsStateWithLifecycle(); var clear by remember { mutableStateOf(false) }
     LaunchedEffect(list.firstOrNull()?.id) { app.repo.markRead() }
-    ListPage("Alerts") {
+    ListPage("Alerts", actions = { if (list.isNotEmpty()) TextButton({ clear = true }) { Icon(Icons.Rounded.DeleteSweep, null); Spacer(Modifier.width(4.dp)); Text("Clear") } }) {
         if (list.isEmpty()) item { if (loaded == null) Loading() else Empty(Icons.Rounded.NotificationsNone, "No alerts", "Low battery, online changes and every session appear here.") }
         items(list, { it.id }) { n -> Panel(color = if (n.readAt == null) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer) { Line(iconOf(n.type), n.title, n.body, colorOf(n.type)) { Text(ago(n.at, now(30_000)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
     }
+    if (clear) Ask("Clear all alerts?", "Every alert is removed. This cannot be undone.", "Clear", true, { clear = false }) { scope.launch { app.repo.clearNotices() } }
 }
 
 @Composable fun LocationScreen(d: Device, back: () -> Unit) {
