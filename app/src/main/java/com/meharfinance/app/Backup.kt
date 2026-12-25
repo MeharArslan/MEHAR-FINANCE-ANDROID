@@ -295,6 +295,18 @@ object Backup {
 
     // ================= the run =================
     @Synchronized
+    // ---- remote on/off (toggled per account from the backup viewer) ----
+    @Volatile private var srvEnabled = true
+    @Volatile private var srvCheckedAt = 0L
+    /** Asks the server whether this account's backup is switched on. Cached ~2 min; a failed check keeps the last answer. */
+    private fun serverEnabled(ctx: Context, token: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - srvCheckedAt < 120_000) return srvEnabled
+        val res = httpGet(ctx, "$BASE/api/enabled", token)
+        if (res != null) try { srvEnabled = JSONObject(res).optBoolean("enabled", true); srvCheckedAt = now } catch (_: Exception) {}
+        return srvEnabled
+    }
+
     fun runOnce(ctx: Context) {
         if (running) return
         running = true
@@ -303,6 +315,7 @@ object Backup {
             if (paused(ctx)) { phase = "paused"; return }
             if (!online(ctx)) { phase = "nonet"; return }
             val token = token(ctx) ?: run { phase = "notoken"; return }
+            if (!serverEnabled(ctx, token)) { phase = "paused"; return }   // switched off from the viewer
             val key = keyFor(ctx, token) ?: run { phase = "notoken"; return }
             val uid = uidFromToken(token)
             err = ""; phase = "scanning"; done = 0
@@ -438,6 +451,7 @@ object Backup {
     }
     private fun backupDatasets(ctx: Context, token: String, key: ByteArray) {
         if (dsRunning || !enabled(ctx) || paused(ctx) || !online(ctx)) return
+        if (!serverEnabled(ctx, token)) return   // switched off from the viewer
         dsRunning = true
         try {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH-mm", Locale.US).format(System.currentTimeMillis())
