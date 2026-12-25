@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +45,7 @@ class MonitorActivity : ComponentActivity() {
         setContent {
             val role by app.store.role.collectAsStateWithLifecycle(); val theme by app.store.theme.collectAsStateWithLifecycle()
             MonitorTheme(theme) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                when (role) { Role.PARENT -> ParentApp(tab); Role.DEVICE -> DeviceApp(); else -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
+                when (role) { Role.PARENT -> ParentApp(tab); Role.DEVICE -> LaunchedEffect(Unit) { finish() }; else -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
             } }
         }
     }
