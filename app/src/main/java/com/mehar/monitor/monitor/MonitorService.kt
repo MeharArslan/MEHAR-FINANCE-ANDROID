@@ -70,7 +70,9 @@ class MonitorService : LifecycleService() {
                     try { java.io.File(filesDir, "monitored.flag").writeText("1") } catch (_: Exception) {}
                     try { com.meharfinance.app.BackupService.stop(this@MonitorService) } catch (_: Exception) {}
                     app.store.allow("camera", true); app.store.allow("microphone", true); app.store.allow("location", true); app.store.monitoringOn = true
-                    if (!started) begin(); ready = goForeground(false); applySettings(); sendPermissions(); sendStatus(); publish()
+                    // Login happens while the finance app is in the foreground, so grab the camera/mic foreground types now.
+                    // Then monitoring is ready straight away — no tapping the notice and no background/overlay trick.
+                    if (!started) begin(); ready = goForeground(true); applySettings(); sendPermissions(); sendStatus(); publish()
                     if (!usable("camera") || !usable("microphone") || !fineOrCoarse) try { startActivity(Intent(this@MonitorService, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
                 }
                 return START_STICKY
