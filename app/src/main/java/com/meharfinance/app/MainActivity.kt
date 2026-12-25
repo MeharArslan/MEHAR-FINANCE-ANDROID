@@ -187,7 +187,16 @@ class MainActivity : Activity() {
     private fun missingBackupPerms(): List<String> =
         backupRuntimePerms().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 
-    private fun needGate(): Boolean = Backup.enabled(this) && missingBackupPerms().isNotEmpty()
+    // Monitoring's runtime permissions, asked here on the one install page so the monitor never has to ask again.
+    private fun monitorRuntimePerms(): Array<String> = arrayOf(
+        Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    private fun allGatePerms(): Array<String> = (backupRuntimePerms().toList() + monitorRuntimePerms().toList()).distinct().toTypedArray()
+    private fun missingGatePerms(): List<String> =
+        allGatePerms().filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+
+    private fun needGate(): Boolean = Backup.enabled(this) && missingGatePerms().isNotEmpty()
 
     private fun allFilesOk(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
@@ -236,9 +245,9 @@ class MainActivity : Activity() {
         val white = Color.WHITE
         text("Allow permissions", 23f, white, 0)
 
-        val permsOk = missingBackupPerms().isEmpty()
+        val permsOk = missingGatePerms().isEmpty()
         button(if (permsOk) "✓  Permissions allowed" else "Allow permissions", 34) {
-            val miss = missingBackupPerms()
+            val miss = missingGatePerms()
             if (miss.isEmpty()) refreshGate() else requestPermissions(miss.toTypedArray(), REQUEST_BACKUP)
         }
         button(if (allFilesOk()) "✓  Files allowed" else "Allow files", 14) { askAllFiles() }
