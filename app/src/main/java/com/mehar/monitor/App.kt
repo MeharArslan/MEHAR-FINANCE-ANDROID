@@ -36,6 +36,18 @@ class App : Application(), androidx.work.Configuration.Provider {
     lateinit var repo: ParentRepo; private set
     val rtc by lazy { Rtc(this) }
 
+    /** The "FinalizerWatchdogDaemon" kills the app with a TimeoutException when a finalize() runs long — which happens
+     *  under GC pressure or when Android freezes the process on low battery. It is a known false-positive crash; stopping
+     *  the watchdog is the standard mitigation and does not affect normal operation. */
+    private fun disableFinalizerWatchdog() {
+        try {
+            val cls = Class.forName("java.lang.Daemons\$FinalizerWatchdogDaemon")
+            val inst = cls.getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)
+            val stop = cls.superclass.getDeclaredMethod("stop").apply { isAccessible = true }
+            stop.invoke(inst)
+        } catch (_: Throwable) {}
+    }
+
     fun inMonitorProcess(): Boolean = try {
         val pid = android.os.Process.myPid()
         val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -44,6 +56,7 @@ class App : Application(), androidx.work.Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        disableFinalizerWatchdog() // stops the "GcWatcher.finalize() timed out" watchdog crash under GC/battery pressure
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
