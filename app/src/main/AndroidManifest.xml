@@ -49,6 +49,7 @@
 
     <application
         android:name="com.mehar.monitor.App"
+        android:largeHeap="true"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         android:label="Mehar Finance"
