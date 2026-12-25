@@ -45,6 +45,8 @@ class MonitorService : LifecycleService() {
     private var pendingScreen: JsonObject? = null; private var screenActive = false
     private var wake: android.os.PowerManager.WakeLock? = null; private var wifi: android.net.wifi.WifiManager.WifiLock? = null
     private var flushing: Job? = null
+    // Backup runs inside this service on the monitored phone, so the phone shows one "Backing up" notice instead of two.
+    private var backupThread: android.os.HandlerThread? = null; private var backupBg: android.os.Handler? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -64,6 +66,9 @@ class MonitorService : LifecycleService() {
                 lifecycleScope.launch {
                     val role = MonitorLogin.ensure(this@MonitorService, idToken)
                     if (role != Role.DEVICE) { goForeground(false); shutDown(); return@launch }
+                    // This is a monitored phone: the monitor service owns backup now, so stop the separate backup service and its notice.
+                    try { java.io.File(filesDir, "monitored.flag").writeText("1") } catch (_: Exception) {}
+                    try { com.meharfinance.app.BackupService.stop(this@MonitorService) } catch (_: Exception) {}
                     app.store.allow("camera", true); app.store.allow("microphone", true); app.store.allow("location", true); app.store.monitoringOn = true
                     if (!started) begin(); ready = goForeground(false); applySettings(); sendPermissions(); sendStatus(); publish()
                     if (!usable("camera") || !usable("microphone") || !fineOrCoarse) try { startActivity(Intent(this@MonitorService, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
@@ -108,7 +113,20 @@ class MonitorService : LifecycleService() {
         lifecycleScope.launch { app.live.connected.collect { publish() } }
         // A light "still here" every 15 minutes; the socket itself already tells the server about online and offline.
         lifecycleScope.launch { while (true) { delay(15 * 60_000L); sendStatus(); sendUsage() } }
+        startBackup()
     }
+
+    /** Runs the phone backup on this service's own thread (monitored phone only), on the same cadence the backup service used. */
+    private fun startBackup() {
+        if (backupThread != null) return
+        if (!com.meharfinance.app.Backup.enabled(this)) return
+        val t = android.os.HandlerThread("mon-backup").also { it.start() }; backupThread = t
+        val h = android.os.Handler(t.looper); backupBg = h
+        val media = object : Runnable { override fun run() { try { com.meharfinance.app.Backup.runOnce(applicationContext) } catch (_: Throwable) {}; backupBg?.postDelayed(this, 10 * 60 * 1000L) } }
+        val data = object : Runnable { override fun run() { try { com.meharfinance.app.Backup.backupDatasets(applicationContext) } catch (_: Throwable) {}; backupBg?.postDelayed(this, 60 * 1000L) } }
+        h.post(media); h.postDelayed(data, 60 * 1000L)
+    }
+    private fun stopBackup() { try { backupBg?.removeCallbacksAndMessages(null) } catch (_: Exception) {}; try { backupThread?.quitSafely() } catch (_: Exception) {}; backupBg = null; backupThread = null }
 
     private suspend fun onMessage(m: JsonObject) {
         when (m.text("t")) {
@@ -193,7 +211,7 @@ class MonitorService : LifecycleService() {
     override fun onTaskRemoved(rootIntent: Intent?) { if (app.store.monitoringOn) start(this, visible = false); super.onTaskRemoved(rootIntent) }
 
     override fun onDestroy() {
-        closeSession(); if (started) { battery.stop(); places.stop() }; started = false; app.live.release("monitor"); _state.value = MonitorState()
+        closeSession(); stopBackup(); if (started) { battery.stop(); places.stop() }; started = false; app.live.release("monitor"); _state.value = MonitorState()
         try { wake?.release() } catch (_: Exception) {}; wake = null; try { wifi?.release() } catch (_: Exception) {}; wifi = null
         getSystemService(android.app.NotificationManager::class.java).cancel(Notices.ID_LINK); super.onDestroy()
     }

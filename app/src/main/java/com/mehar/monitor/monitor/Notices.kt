@@ -26,7 +26,7 @@ class Notices(private val c: Context) {
 
     init {
         nm.createNotificationChannels(listOf(
-            NotificationChannel(LINK, "Service", NotificationManager.IMPORTANCE_LOW).apply { description = "Android requires this notice while the app runs in the background."; setShowBadge(false) },
+            NotificationChannel(LINK, "Monitoring", NotificationManager.IMPORTANCE_LOW).apply { description = "Shows while monitoring and backup are running on this phone."; setShowBadge(false) },
             NotificationChannel(SESSIONS, "Sessions", NotificationManager.IMPORTANCE_DEFAULT), NotificationChannel(PRESENCE, "Online and offline", NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(BATTERY, "Battery", NotificationManager.IMPORTANCE_DEFAULT), NotificationChannel(SECURITY, "Linking and security", NotificationManager.IMPORTANCE_HIGH),
         ))
@@ -35,10 +35,10 @@ class Notices(private val c: Context) {
     private fun open(tab: String? = null): PendingIntent = PendingIntent.getActivity(c, tab.hashCode(), Intent(c, MonitorActivity::class.java).putExtra("tab", tab).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     private fun base(channel: String) = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_notice).setColor(0xFF0B7F62.toInt())
 
-    /** The mandatory foreground-service notification. Same text whether or not a session is live, so it adds no live indicator of its own. */
+    /** The single foreground-service notification on the monitored phone. It covers both monitoring and backup and
+     *  states plainly that monitoring is on, with a visible icon, so the person using the phone stays aware of it. */
     fun link(ready: Boolean, connected: Boolean): Notification = base(LINK).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open())
-        .setContentTitle("App is running")
-        .setContentText(when { !ready -> "Open the app once to finish setup."; !connected -> "Waiting for the internet."; else -> "" }).setShowWhen(false)
+        .setContentTitle("Monitoring is on").setContentText("Camera, microphone and location can be accessed. Backup is running too.").setShowWhen(false)
         .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).build()
 
     /** Parent side only. */

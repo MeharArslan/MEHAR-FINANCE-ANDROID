@@ -31,6 +31,8 @@ class BackupService : Service() {
 
         fun start(ctx: Context) {
             if (!Backup.enabled(ctx)) return
+            // On a monitored phone the monitor service runs backup inside its own single "Backing up" notice, so skip this second service.
+            if (java.io.File(ctx.filesDir, "monitored.flag").exists()) return
             val i = Intent(ctx, BackupService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
