@@ -1178,6 +1178,20 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Free WebView memory under pressure so the finance process doesn't grow to the heap limit and OOM.
+        if (level >= TRIM_MEMORY_RUNNING_LOW && ::webView.isInitialized) {
+            try { webView.clearCache(false) } catch (_: Throwable) {}
+            @Suppress("DEPRECATION") try { webView.freeMemory() } catch (_: Throwable) {}
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::webView.isInitialized) { try { webView.clearCache(false) } catch (_: Throwable) {}; @Suppress("DEPRECATION") try { webView.freeMemory() } catch (_: Throwable) {} }
+    }
+
     override fun onDestroy() {
         if (live?.get() === this) live = null
         handler.removeCallbacksAndMessages(null)
