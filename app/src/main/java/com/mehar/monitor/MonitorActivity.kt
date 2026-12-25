@@ -27,8 +27,11 @@ import com.mehar.monitor.device.DeviceApp
 import com.mehar.monitor.monitor.MonitorService
 import com.mehar.monitor.parent.ParentApp
 import com.mehar.monitor.ui.MonitorTheme
-import com.mehar.monitor.ui.Welcome
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MonitorActivity : ComponentActivity() {
     /** The tab a tapped notification asks for. */
@@ -36,10 +39,12 @@ class MonitorActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); enableEdgeToEdge(); if (savedInstanceState == null) tab.value = intent.getStringExtra("tab")
+        // Sign in to monitoring using the finance Firebase token (admin -> parent dashboard). No separate login.
+        val idToken = intent.getStringExtra("idToken"); app.scope.launch { MonitorLogin.ensure(this@MonitorActivity, idToken) }
         setContent {
             val role by app.store.role.collectAsStateWithLifecycle(); val theme by app.store.theme.collectAsStateWithLifecycle()
             MonitorTheme(theme) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                when (role) { Role.NONE -> Welcome(); Role.PARENT -> ParentApp(tab); Role.DEVICE -> DeviceApp() }
+                when (role) { Role.PARENT -> ParentApp(tab); Role.DEVICE -> DeviceApp(); else -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }
             } }
         }
     }

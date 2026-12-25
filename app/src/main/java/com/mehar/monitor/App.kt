@@ -32,6 +32,12 @@ class App : Application() {
     lateinit var repo: ParentRepo; private set
     val rtc by lazy { Rtc(this) }
 
+    fun inMonitorProcess(): Boolean = try {
+        val pid = android.os.Process.myPid()
+        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        (am.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName ?: packageName).endsWith(":mon")
+    } catch (_: Exception) { true }
+
     override fun onCreate() {
         super.onCreate()
         val prev = Thread.getDefaultUncaughtExceptionHandler()
@@ -39,6 +45,8 @@ class App : Application() {
             try { val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw)); filesDir.resolve("last_crash.txt").writeText("${java.util.Date()}\nrole=${store.role.value} v1\n\n$sw") } catch (_: Throwable) {}
             prev?.uncaughtException(t, e)
         }
+        // Monitoring runs in its own process (:mon) so its memory never competes with the finance WebView/backup.
+        if (!inMonitorProcess()) return
         store = Store(this); db = MonitorDb.open(this); notices = Notices(this)
         net = Net(store) { scope.launch { signedOut() } }
         live = Live(this, net, store, scope); repo = ParentRepo(this)

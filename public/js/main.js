@@ -2,7 +2,7 @@
 /* Actions, events and start-up */
 /* ============================ 16. EVENTS ============================ */
 const ACT={
- 'open-monitoring':()=>{try{AndroidBridge.openMonitoring();}catch(e){}},
+ 'open-monitoring':()=>{try{MFCloud.user().getIdToken().then(function(t){try{AndroidBridge.openMonitoring(t);}catch(e){}});}catch(e){}},
  'sheet-close':(a)=>{const w=a.closest('.sheet-wrap');Sheet.close(w||undefined);},
  'add-tx':a=>{const pre={};if(a.dataset.type)pre.type=a.dataset.type;if(a.dataset.loan)pre.loanId=a.dataset.loan;if(a.dataset.person)pre.personId=a.dataset.person;openTx(pre);},
  'quick-repay':()=>{const hasB=loans().some(l=>l.direction==='borrowed'&&isOpen(l)),hasL=loans().some(l=>l.direction==='lent'&&isOpen(l));openTx(hasB&&!hasL?{type:'repay'}:hasL&&!hasB?{type:'receive'}:{});},

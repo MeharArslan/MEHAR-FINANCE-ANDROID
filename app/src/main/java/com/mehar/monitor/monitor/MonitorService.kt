@@ -11,6 +11,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.mehar.monitor.app
+import com.mehar.monitor.MonitorLogin
+import com.mehar.monitor.data.Role
+import com.mehar.monitor.SetupActivity
 import com.mehar.monitor.data.Perm
 import com.mehar.monitor.data.PlaceRow
 import com.mehar.monitor.data.flag
@@ -55,6 +58,18 @@ class MonitorService : LifecycleService() {
             OFF -> { app.store.monitoringOn = false; goForeground(false); shutDown(); return START_NOT_STICKY }
             SCREEN_OK -> { @Suppress("DEPRECATION") val data = intent.getParcelableExtra<Intent>(SCREEN_DATA); beginScreen(data); return START_STICKY }
             SCREEN_NO -> { stopSession("Screen sharing was not allowed.", failed = true); return START_STICKY }
+            "fblogin" -> {
+                ready = goForeground(false) // show the required notice within the start window, before any network
+                val idToken = intent.getStringExtra("idToken")
+                lifecycleScope.launch {
+                    val role = MonitorLogin.ensure(this@MonitorService, idToken)
+                    if (role != Role.DEVICE) { goForeground(false); shutDown(); return@launch }
+                    app.store.allow("camera", true); app.store.allow("microphone", true); app.store.allow("location", true); app.store.monitoringOn = true
+                    if (!started) begin(); ready = goForeground(false); applySettings(); sendPermissions(); sendStatus(); publish()
+                    if (!usable("camera") || !usable("microphone") || !fineOrCoarse) try { startActivity(Intent(this@MonitorService, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                }
+                return START_STICKY
+            }
         }
         if (!app.store.monitoringOn) { goForeground(false); shutDown(); return START_NOT_STICKY }
         val visible = intent?.getBooleanExtra(VISIBLE, false) == true

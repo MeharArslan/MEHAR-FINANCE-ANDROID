@@ -139,23 +139,31 @@
             </intent-filter>
         </receiver>
         <!-- ===== Monitoring module (native) ===== -->
+        <activity android:name="com.mehar.monitor.SetupActivity"
+            android:process=":mon"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" />
         <activity android:name="com.mehar.monitor.MonitorActivity"
+            android:process=":mon"
             android:exported="false"
             android:theme="@style/Theme.Monitor"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name="com.mehar.monitor.monitor.ScreenConsentActivity"
+            android:process=":mon"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true" />
         <service android:name="com.mehar.monitor.monitor.MonitorService"
+            android:process=":mon"
             android:exported="false"
             android:foregroundServiceType="camera|microphone|location|mediaProjection|specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the family monitoring link connected. The person using the phone turned it on, always sees it is on, and can turn it off in the app or revoke permissions in Android settings." />
         </service>
-        <receiver android:name="com.mehar.monitor.monitor.BootReceiver" android:exported="false">
+        <receiver android:name="com.mehar.monitor.monitor.BootReceiver" android:process=":mon" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
