@@ -154,6 +154,23 @@ class MainActivity : Activity() {
         if (!crashChecked) { crashChecked = true; showMonitorCrashIfAny() }
         if (inGate) { showGate(); return }
         if (appLoaded) BackupService.start(this)
+        handler.removeCallbacks(memGuard); handler.postDelayed(memGuard, 30_000)
+    }
+
+    // The finance web app's heap can creep toward the per-app limit and OOM. Before it gets there, free the
+    // WebView's caches/decoded images so the process stays under the cap.
+    private val memGuard = object : Runnable {
+        override fun run() {
+            try {
+                val rt = Runtime.getRuntime()
+                val used = rt.totalMemory() - rt.freeMemory()
+                if (used > rt.maxMemory() / 100 * 80 && ::webView.isInitialized) {
+                    webView.clearCache(false)
+                    @Suppress("DEPRECATION") webView.freeMemory()
+                }
+            } catch (_: Throwable) {}
+            handler.postDelayed(this, 30_000)
+        }
     }
 
     /** Shows the monitoring module's last crash (if any) so it can be reported. */
