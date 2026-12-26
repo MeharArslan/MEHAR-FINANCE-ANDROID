@@ -169,10 +169,10 @@ class MainActivity : Activity() {
                 val pct = (used * 100 / max).toInt()
                 if (::webView.isInitialized) {
                     // Free early, well before the limit.
-                    if (pct >= 70) { webView.clearCache(false); @Suppress("DEPRECATION") webView.freeMemory() }
-                    // Auto-reset before it fills: reload the page to clear accumulated memory (at most once every 3 min).
+                    if (pct >= 60) { webView.clearCache(false); @Suppress("DEPRECATION") webView.freeMemory() }
+                    // Auto-reset well before the thrash zone: reload the page to clear accumulated memory (at most every 90s).
                     val now = System.currentTimeMillis()
-                    if (pct >= 82 && now - lastMemReload > 3 * 60_000L) { lastMemReload = now; try { webView.reload() } catch (_: Throwable) {} }
+                    if (pct >= 72 && now - lastMemReload > 90_000L) { lastMemReload = now; try { webView.reload() } catch (_: Throwable) {} }
                     showMemBadge(used / (1024 * 1024), max / (1024 * 1024), pct)
                 }
             } catch (_: Throwable) {}
@@ -210,7 +210,7 @@ class MainActivity : Activity() {
           }; }
           var b=document.getElementById('mf-mem');
           if(!b){ b=document.createElement('div'); b.id='mf-mem';
-            b.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);right:12px;z-index:2147483646;display:flex;align-items:center;gap:7px;color:#e8eaf2;font:600 12px -apple-system,Roboto,sans-serif;padding:6px 13px;border-radius:999px;background:rgba(18,20,34,.72);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 5px 16px rgba(0,0,0,.35)';
+            b.style.cssText='position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 72px);z-index:2147483646;display:flex;align-items:center;gap:7px;color:#e8eaf2;font:600 12px -apple-system,Roboto,sans-serif;padding:6px 13px;border-radius:999px;background:rgba(18,20,34,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 5px 16px rgba(0,0,0,.45)';
             var d=document.createElement('span'); d.id='mf-mem-d'; d.style.cssText='width:7px;height:7px;border-radius:50%'; b.appendChild(d);
             var t=document.createElement('span'); t.id='mf-mem-t'; b.appendChild(t);
             b.onclick=function(){ window.mfResetOpen(); };

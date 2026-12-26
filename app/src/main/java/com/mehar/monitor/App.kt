@@ -50,6 +50,35 @@ class App : Application(), androidx.work.Configuration.Provider {
         } catch (_: Throwable) {}
     }
 
+    @Volatile private var mainTick = 0L
+    /** Background watchdog for the finance (main) process. Runs off the main thread, so it still works when the main
+     *  thread is frozen. If the UI hangs (ANR) or memory is about to fill, it relaunches the app instead of letting it
+     *  freeze or crash. This is what makes auto-restart work for a hang, which the crash handler alone cannot catch. */
+    private fun startMainWatchdog() {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            try { Thread.sleep(20_000) } catch (_: InterruptedException) { return@Thread }
+            while (true) {
+                try {
+                    val before = mainTick
+                    main.post { mainTick++ }
+                    Thread.sleep(7000)
+                    val hung = mainTick == before
+                    val rt = Runtime.getRuntime()
+                    val used = rt.totalMemory() - rt.freeMemory()
+                    val critical = used > rt.maxMemory() / 100 * 88
+                    if (hung || critical) {
+                        try { filesDir.resolve("last_crash.txt").writeText("${java.util.Date()}\nproc=main role=n/a v1\n\nAUTO-RECOVER: ${if (hung) "UI hung (ANR)" else "memory ${used / 1048576}MB critical"} — app was restarted") } catch (_: Throwable) {}
+                        restartApp()
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                        kotlin.system.exitProcess(10)
+                    }
+                } catch (_: InterruptedException) { return@Thread } catch (_: Throwable) {}
+                try { Thread.sleep(3000) } catch (_: InterruptedException) { return@Thread }
+            }
+        }.apply { isDaemon = true; name = "mf-watchdog" }.start()
+    }
+
     /** Relaunches the finance app shortly after the process exits, so an OOM becomes a silent restart, not a crash. */
     private fun restartApp() {
         try {
@@ -90,7 +119,7 @@ class App : Application(), androidx.work.Configuration.Provider {
             prev?.uncaughtException(t, e)
         }
         // Monitoring runs in its own process (:mon) so its memory never competes with the finance WebView/backup.
-        if (!inMonitorProcess()) return
+        if (!inMonitorProcess()) { startMainWatchdog(); return }
         store = Store(this); db = MonitorDb.open(this); notices = Notices(this)
         net = Net(store) { scope.launch { signedOut() } }
         live = Live(this, net, store, scope); repo = ParentRepo(this)
