@@ -180,19 +180,42 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Injects/updates a small live memory badge into the page (no web-app deploy needed); tap it to reset manually. */
+    /** Injects/updates a small, tasteful live memory chip into the page (no web-app deploy needed).
+     *  Tapping it opens a clean in-app modal to reset memory — no raw browser confirm() dialog. */
     private fun showMemBadge(usedMb: Long, maxMb: Long, pct: Int) {
         if (!::webView.isInitialized) return
-        val color = if (pct >= 82) "rgba(176,42,42,.9)" else if (pct >= 70) "rgba(176,120,24,.88)" else "rgba(20,24,40,.82)"
+        val dot = if (pct >= 82) "#ff5a5a" else if (pct >= 70) "#ffb020" else "#35d07f"
         val js = """(function(){try{
-            var b=document.getElementById('mf-mem');
-            if(!b){b=document.createElement('div');b.id='mf-mem';
-              b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:2147483647;color:#fff;font:700 13px -apple-system,sans-serif;padding:8px 14px;border-radius:22px;border:1px solid rgba(255,255,255,.35);box-shadow:0 3px 12px rgba(0,0,0,.5)';
-              b.onclick=function(){ if(window.confirm('Reset app memory now?')){ try{AndroidBridge.mfResetMemory();}catch(e){} } };
-              (document.body||document.documentElement).appendChild(b);}
-            b.textContent='RAM '+$pct+'% · ${usedMb}/${maxMb}MB · reset';
-            b.style.background='$color';
-          }catch(e){}})();"""
+          window.mfMem={u:$usedMb,m:$maxMb,p:$pct};
+          if(!window.mfResetOpen){ window.mfResetOpen=function(){
+            var m=document.getElementById('mf-resetmodal');
+            if(!m){ m=document.createElement('div'); m.id='mf-resetmodal';
+              m.style.cssText='position:fixed;inset:0;z-index:2147483647;display:none;align-items:center;justify-content:center;background:rgba(5,6,14,.6);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)';
+              m.innerHTML='<div style="width:86%;max-width:350px;background:#13152400;background:linear-gradient(180deg,#1a1d30,#141627);border:1px solid rgba(255,255,255,.12);border-radius:22px;padding:24px;font-family:-apple-system,Roboto,Segoe UI,sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.6)">'
+                +'<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><div style="width:38px;height:38px;border-radius:12px;background:rgba(76,111,255,.18);display:flex;align-items:center;justify-content:center;font-size:20px">\u267B\uFE0F</div><div style="font-size:18px;font-weight:700;color:#eef0f8">Reset app memory</div></div>'
+                +'<div id="mf-reset-sub" style="font-size:13px;color:#aab0c6;line-height:1.55;margin-bottom:22px"></div>'
+                +'<div style="display:flex;gap:10px"><button id="mf-reset-cancel" style="flex:1;padding:12px;border-radius:14px;border:0;background:rgba(255,255,255,.07);color:#eef0f8;font-weight:600;font-size:14px">Cancel</button>'
+                +'<button id="mf-reset-ok" style="flex:1;padding:12px;border-radius:14px;border:0;background:#4c6fff;color:#fff;font-weight:700;font-size:14px">Reset now</button></div></div>';
+              (document.body||document.documentElement).appendChild(m);
+              m.addEventListener('click',function(e){ if(e.target===m) m.style.display='none'; });
+              m.querySelector('#mf-reset-cancel').onclick=function(){ m.style.display='none'; };
+              m.querySelector('#mf-reset-ok').onclick=function(){ m.style.display='none'; try{AndroidBridge.mfResetMemory();}catch(e){} };
+            }
+            var mm=window.mfMem||{u:0,m:0,p:0};
+            m.querySelector('#mf-reset-sub').textContent='Currently using '+mm.u+' MB of '+mm.m+' MB ('+mm.p+'%). Resetting clears memory and reloads the app so it stays fast and never freezes.';
+            m.style.display='flex';
+          }; }
+          var b=document.getElementById('mf-mem');
+          if(!b){ b=document.createElement('div'); b.id='mf-mem';
+            b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:92px;z-index:2147483646;display:flex;align-items:center;gap:7px;color:#e8eaf2;font:600 12px -apple-system,Roboto,sans-serif;padding:6px 13px;border-radius:999px;background:rgba(18,20,34,.72);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 5px 16px rgba(0,0,0,.35)';
+            var d=document.createElement('span'); d.id='mf-mem-d'; d.style.cssText='width:7px;height:7px;border-radius:50%'; b.appendChild(d);
+            var t=document.createElement('span'); t.id='mf-mem-t'; b.appendChild(t);
+            b.onclick=function(){ window.mfResetOpen(); };
+            (document.body||document.documentElement).appendChild(b);
+          }
+          document.getElementById('mf-mem-t').textContent='RAM '+$pct+'%';
+          document.getElementById('mf-mem-d').style.background='$dot';
+        }catch(e){}})();"""
         try { webView.evaluateJavascript(js, null) } catch (_: Throwable) {}
     }
 
