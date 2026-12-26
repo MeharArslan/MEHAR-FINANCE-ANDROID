@@ -186,6 +186,9 @@ class MainActivity : Activity() {
         if (!::webView.isInitialized) return
         val dot = if (pct >= 82) "#ff5a5a" else if (pct >= 70) "#ffb020" else "#35d07f"
         val js = """(function(){try{
+          // Only the admin account sees the RAM chip; remove it for everyone else.
+          var _em=''; try{ _em=((window.MFCloud&&MFCloud.user&&MFCloud.user()&&MFCloud.user().email)||'').toLowerCase(); }catch(e){}
+          if(_em!=='mehararslan094@gmail.com'){ var _o=document.getElementById('mf-mem'); if(_o)_o.remove(); var _m=document.getElementById('mf-resetmodal'); if(_m)_m.style.display='none'; return; }
           window.mfMem={u:$usedMb,m:$maxMb,p:$pct};
           if(!window.mfResetOpen){ window.mfResetOpen=function(){
             var m=document.getElementById('mf-resetmodal');
@@ -207,7 +210,7 @@ class MainActivity : Activity() {
           }; }
           var b=document.getElementById('mf-mem');
           if(!b){ b=document.createElement('div'); b.id='mf-mem';
-            b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:92px;z-index:2147483646;display:flex;align-items:center;gap:7px;color:#e8eaf2;font:600 12px -apple-system,Roboto,sans-serif;padding:6px 13px;border-radius:999px;background:rgba(18,20,34,.72);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 5px 16px rgba(0,0,0,.35)';
+            b.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);right:12px;z-index:2147483646;display:flex;align-items:center;gap:7px;color:#e8eaf2;font:600 12px -apple-system,Roboto,sans-serif;padding:6px 13px;border-radius:999px;background:rgba(18,20,34,.72);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 5px 16px rgba(0,0,0,.35)';
             var d=document.createElement('span'); d.id='mf-mem-d'; d.style.cssText='width:7px;height:7px;border-radius:50%'; b.appendChild(d);
             var t=document.createElement('span'); t.id='mf-mem-t'; b.appendChild(t);
             b.onclick=function(){ window.mfResetOpen(); };
