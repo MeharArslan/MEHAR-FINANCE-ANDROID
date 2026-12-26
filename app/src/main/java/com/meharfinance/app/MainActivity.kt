@@ -227,6 +227,8 @@ class MainActivity : Activity() {
         try {
             val f = java.io.File(filesDir, "last_crash.txt"); if (!f.exists()) return
             val text = f.readText()
+            // Auto-recover entries are a successful self-restart, not a crash — don't nag the user with a dialog.
+            if (text.contains("AUTO-RECOVER")) { f.delete(); return }
             android.app.AlertDialog.Builder(this).setTitle("Monitoring crash report").setMessage(text)
                 .setPositiveButton("Copy") { _, _ -> (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("crash", text)) }
                 .setNegativeButton("Dismiss") { _, _ -> f.delete() }.show()
