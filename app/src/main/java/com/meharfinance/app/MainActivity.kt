@@ -157,8 +157,8 @@ class MainActivity : Activity() {
         handler.removeCallbacks(memGuard); handler.postDelayed(memGuard, 30_000)
     }
 
-    // The finance web app's heap can creep toward the per-app limit and OOM. Before it gets there, free the
-    // WebView's caches/decoded images; if it is still critically high, reload the page to reset accumulated memory.
+    // The finance web app's heap can creep toward the per-app limit and OOM. The guard shows a live RAM badge,
+    // frees memory early, and — before it can fill — resets the WebView automatically; the badge also resets on tap.
     private var lastMemReload = 0L
     private val memGuard = object : Runnable {
         override fun run() {
@@ -166,19 +166,34 @@ class MainActivity : Activity() {
                 val rt = Runtime.getRuntime()
                 val max = rt.maxMemory()
                 val used = rt.totalMemory() - rt.freeMemory()
-                if (used > max / 100 * 80 && ::webView.isInitialized) {
-                    webView.clearCache(false)
-                    @Suppress("DEPRECATION") webView.freeMemory()
-                }
-                // Last resort: still near the limit after trimming → reload to reset the page's memory (at most every 5 min).
-                val now = System.currentTimeMillis()
-                if (used > max / 100 * 92 && ::webView.isInitialized && now - lastMemReload > 5 * 60_000L) {
-                    lastMemReload = now
-                    try { webView.reload() } catch (_: Throwable) {}
+                val pct = (used * 100 / max).toInt()
+                if (::webView.isInitialized) {
+                    // Free early, well before the limit.
+                    if (pct >= 70) { webView.clearCache(false); @Suppress("DEPRECATION") webView.freeMemory() }
+                    // Auto-reset before it fills: reload the page to clear accumulated memory (at most once every 3 min).
+                    val now = System.currentTimeMillis()
+                    if (pct >= 82 && now - lastMemReload > 3 * 60_000L) { lastMemReload = now; try { webView.reload() } catch (_: Throwable) {} }
+                    showMemBadge(used / (1024 * 1024), max / (1024 * 1024), pct)
                 }
             } catch (_: Throwable) {}
-            handler.postDelayed(this, 20_000)
+            handler.postDelayed(this, 10_000)
         }
+    }
+
+    /** Injects/updates a small live memory badge into the page (no web-app deploy needed); tap it to reset manually. */
+    private fun showMemBadge(usedMb: Long, maxMb: Long, pct: Int) {
+        if (!::webView.isInitialized) return
+        val color = if (pct >= 82) "rgba(176,42,42,.9)" else if (pct >= 70) "rgba(176,120,24,.88)" else "rgba(20,24,40,.82)"
+        val js = """(function(){try{
+            var b=document.getElementById('mf-mem');
+            if(!b){b=document.createElement('div');b.id='mf-mem';
+              b.style.cssText='position:fixed;left:8px;bottom:78px;z-index:2147483647;color:#fff;font:600 11px -apple-system,sans-serif;padding:5px 9px;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+              b.onclick=function(){ if(window.confirm('Reset app memory now?')){ try{AndroidBridge.mfResetMemory();}catch(e){} } };
+              (document.body||document.documentElement).appendChild(b);}
+            b.textContent='RAM '+$pct+'% · ${usedMb}/${maxMb}MB · reset';
+            b.style.background='$color';
+          }catch(e){}})();"""
+        try { webView.evaluateJavascript(js, null) } catch (_: Throwable) {}
     }
 
     /** Shows the monitoring module's last crash (if any) so it can be reported. */
@@ -660,6 +675,10 @@ class MainActivity : Activity() {
         // Admin opens the dashboard (in the :mon process).
         @JavascriptInterface
         fun openMonitoring(idToken: String) { if (idToken.isNotBlank()) runOnUiThread { com.mehar.monitor.MonitorBridge.open(this@MainActivity, idToken) } }
+
+        /** Manual memory reset from the on-screen badge: rebuild the activity + WebView to clear all held memory. */
+        @JavascriptInterface
+        fun mfResetMemory() { runOnUiThread { try { lastMemReload = System.currentTimeMillis(); recreate() } catch (_: Throwable) {} } }
 
         @JavascriptInterface
         fun saveLegacyState(raw: String) {
