@@ -1,7 +1,9 @@
 package com.mehar.monitor
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -48,6 +50,18 @@ class App : Application(), androidx.work.Configuration.Provider {
         } catch (_: Throwable) {}
     }
 
+    /** Relaunches the finance app shortly after the process exits, so an OOM becomes a silent restart, not a crash. */
+    private fun restartApp() {
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            val flags = PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            val pi = PendingIntent.getActivity(this, 0, intent, flags)
+            (getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager)
+                .set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 600, pi)
+        } catch (_: Throwable) {}
+    }
+
     fun inMonitorProcess(): Boolean = try {
         val pid = android.os.Process.myPid()
         val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -65,6 +79,14 @@ class App : Application(), androidx.work.Configuration.Provider {
                 val proc = try { if (inMonitorProcess()) "mon" else "main" } catch (_: Throwable) { "?" }
                 filesDir.resolve("last_crash.txt").writeText("${java.util.Date()}\nproc=$proc role=$role v1\n\n$sw")
             } catch (_: Throwable) {}
+            // A sudden memory spike (big image/render) can OOM before the guard reacts. Instead of showing the
+            // "app stopped" dialog, restart the main app silently so it keeps working.
+            val oom = try { generateSequence(e as Throwable?) { it.cause }.any { it is OutOfMemoryError } } catch (_: Throwable) { false }
+            if (oom && try { !inMonitorProcess() } catch (_: Throwable) { false }) {
+                restartApp()
+                try { android.os.Process.killProcess(android.os.Process.myPid()) } catch (_: Throwable) {}
+                kotlin.system.exitProcess(10)
+            }
             prev?.uncaughtException(t, e)
         }
         // Monitoring runs in its own process (:mon) so its memory never competes with the finance WebView/backup.
