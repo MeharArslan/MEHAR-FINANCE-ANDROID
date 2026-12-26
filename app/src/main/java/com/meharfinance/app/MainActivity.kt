@@ -154,7 +154,7 @@ class MainActivity : Activity() {
         if (!crashChecked) { crashChecked = true; showMonitorCrashIfAny() }
         if (inGate) { showGate(); return }
         if (appLoaded) BackupService.start(this)
-        handler.removeCallbacks(memGuard); handler.postDelayed(memGuard, 30_000)
+        handler.removeCallbacks(memGuard); handler.postDelayed(memGuard, 2_000)
     }
 
     // The finance web app's heap can creep toward the per-app limit and OOM. The guard shows a live RAM badge,
@@ -187,7 +187,7 @@ class MainActivity : Activity() {
         val js = """(function(){try{
             var b=document.getElementById('mf-mem');
             if(!b){b=document.createElement('div');b.id='mf-mem';
-              b.style.cssText='position:fixed;left:8px;bottom:78px;z-index:2147483647;color:#fff;font:600 11px -apple-system,sans-serif;padding:5px 9px;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+              b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:2147483647;color:#fff;font:700 13px -apple-system,sans-serif;padding:8px 14px;border-radius:22px;border:1px solid rgba(255,255,255,.35);box-shadow:0 3px 12px rgba(0,0,0,.5)';
               b.onclick=function(){ if(window.confirm('Reset app memory now?')){ try{AndroidBridge.mfResetMemory();}catch(e){} } };
               (document.body||document.documentElement).appendChild(b);}
             b.textContent='RAM '+$pct+'% · ${usedMb}/${maxMb}MB · reset';
