@@ -210,7 +210,7 @@ class MainActivity : Activity() {
           }; }
           var b=document.getElementById('mf-mem');
           if(!b){ b=document.createElement('div'); b.id='mf-mem';
-            b.style.cssText='position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 72px);z-index:2147483646;display:flex;align-items:center;gap:7px;color:#e8eaf2;font:600 12px -apple-system,Roboto,sans-serif;padding:6px 13px;border-radius:999px;background:rgba(18,20,34,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 5px 16px rgba(0,0,0,.45)';
+            b.style.cssText='position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);right:150px;z-index:2147483646;display:flex;align-items:center;gap:6px;color:#e8eaf2;font:600 11px -apple-system,Roboto,sans-serif;padding:5px 10px;border-radius:999px;background:rgba(18,20,34,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.13);box-shadow:0 3px 12px rgba(0,0,0,.4)';
             var d=document.createElement('span'); d.id='mf-mem-d'; d.style.cssText='width:7px;height:7px;border-radius:50%'; b.appendChild(d);
             var t=document.createElement('span'); t.id='mf-mem-t'; b.appendChild(t);
             b.onclick=function(){ window.mfResetOpen(); };
